@@ -212,8 +212,7 @@ private extension SourcesViewController
             let cell = cell as! AppBannerCollectionViewCell
             cell.layoutMargins.top = 5
             cell.layoutMargins.bottom = 5
-            cell.layoutMargins.left = self.view.layoutMargins.left
-            cell.layoutMargins.right = self.view.layoutMargins.right
+            cell.applyHorizontalMargins(from: self.view)
             
             cell.bannerView.configure(for: source)
             

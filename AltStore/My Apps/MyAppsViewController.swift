@@ -68,6 +68,7 @@ class MyAppsViewController: UICollectionViewController
     
     // Cache
     private var cachedUpdateSizes = [String: CGSize]()
+    private var appliedHorizontalMargins = [CGFloat]()
     
     private var activeTeam: ALTTeam?
     
@@ -184,6 +185,19 @@ class MyAppsViewController: UICollectionViewController
     override func viewDidLayoutSubviews()
     {
         super.viewDidLayoutSubviews()
+        
+        // Sidebar show/hide and rotation change the margins without recreating cells, so reapply them.
+        let margins = [self.view.layoutMargins.left, self.view.layoutMargins.right]
+        guard margins != self.appliedHorizontalMargins else { return }
+        
+        let isInitialPass = self.appliedHorizontalMargins.isEmpty
+        self.appliedHorizontalMargins = margins
+        guard !isInitialPass else { return }
+        
+        self.cachedUpdateSizes.removeAll()
+        DispatchQueue.main.async {
+            self.collectionView.reloadData()
+        }
     }
 
     override func viewDidAppear(_ animated: Bool)
@@ -341,8 +355,7 @@ private extension MyAppsViewController
         dynamicDataSource.cellIdentifierHandler = { _ in "NoUpdatesCell" }
         dynamicDataSource.dynamicCellConfigurationHandler = { (cell, indexPath) in
             let cell = cell as! NoUpdatesCollectionViewCell
-            cell.layoutMargins.left = self.view.layoutMargins.left
-            cell.layoutMargins.right = self.view.layoutMargins.right
+            cell.applyHorizontalMargins(from: self.view)
             
             cell.blurView.layer.cornerRadius = 20
             cell.blurView.layer.masksToBounds = true
@@ -380,8 +393,7 @@ private extension MyAppsViewController
             guard let app = installedApp.storeApp, let latestSupportedVersion = app.latestSupportedVersion else { return }
             
             let cell = cell as! UpdateCollectionViewCell
-            cell.layoutMargins.left = self.view.layoutMargins.left
-            cell.layoutMargins.right = self.view.layoutMargins.right
+            cell.applyHorizontalMargins(from: self.view)
             
             cell.tintColor = app.tintColor ?? .altPrimary
             cell.versionDescriptionTextView.maximumNumberOfLines = 3
@@ -473,8 +485,7 @@ private extension MyAppsViewController
             let tintColor = installedApp.storeApp?.tintColor ?? .altPrimary
             
             let cell = cell as! InstalledAppCollectionViewCell
-            cell.layoutMargins.left = self.view.layoutMargins.left
-            cell.layoutMargins.right = self.view.layoutMargins.right
+            cell.applyHorizontalMargins(from: self.view)
             cell.tintColor = tintColor
             
             cell.deactivateBadge?.isHidden = false
@@ -565,8 +576,7 @@ private extension MyAppsViewController
             let tintColor = installedApp.storeApp?.tintColor ?? .altPrimary
             
             let cell = cell as! InstalledAppCollectionViewCell
-            cell.layoutMargins.left = self.view.layoutMargins.left
-            cell.layoutMargins.right = self.view.layoutMargins.right
+            cell.applyHorizontalMargins(from: self.view)
             cell.tintColor = UIColor.gray
             
             if cell.bundleIdentifier != installedApp.bundleIdentifier
@@ -827,7 +837,7 @@ private extension MyAppsViewController
         }
         
         // Clear cached size so it's recalculated
-        self.cachedUpdateSizes[installedApp.bundleIdentifier] = nil
+        self.cachedUpdateSizes = self.cachedUpdateSizes.filter { !$0.key.hasPrefix(installedApp.bundleIdentifier + "@") }
         
         // Animate the change smoothly with a duration
         UIView.animate(withDuration: 0.25) {
@@ -1963,8 +1973,7 @@ extension MyAppsViewController
             let headerView = collectionView.dequeueReusableSupplementaryView(ofKind: UICollectionView.elementKindSectionHeader, withReuseIdentifier: "ActiveAppsHeader", for: indexPath) as! InstalledAppsCollectionHeaderView
             
             UIView.performWithoutAnimation {
-                headerView.layoutMargins.left = self.view.layoutMargins.left
-                headerView.layoutMargins.right = self.view.layoutMargins.right
+                headerView.applyHorizontalMargins(from: self.view)
                 
                 if UserDefaults.standard.activeAppsLimit == nil || UserDefaults.standard.isAppLimitDisabled
                 {
@@ -2001,8 +2010,7 @@ extension MyAppsViewController
             let headerView = collectionView.dequeueReusableSupplementaryView(ofKind: UICollectionView.elementKindSectionHeader, withReuseIdentifier: "InactiveAppsHeader", for: indexPath) as! InstalledAppsCollectionHeaderView
             
             UIView.performWithoutAnimation {
-                headerView.layoutMargins.left = self.view.layoutMargins.left
-                headerView.layoutMargins.right = self.view.layoutMargins.right
+                headerView.applyHorizontalMargins(from: self.view)
                 
                 headerView.textLabel.text = NSLocalizedString("Inactive", comment: "")
                 headerView.button.setTitle(nil, for: .normal)
@@ -2420,7 +2428,8 @@ extension MyAppsViewController: UICollectionViewDelegateFlowLayout
         case .updates:
             let item = self.dataSource.item(at: indexPath)
             
-            if let previousHeight = self.cachedUpdateSizes[item.bundleIdentifier]
+            let cacheKey = "\(item.bundleIdentifier)@\(collectionView.bounds.width)-\(collectionView.layoutMargins.left)-\(collectionView.layoutMargins.right)"
+            if let previousHeight = self.cachedUpdateSizes[cacheKey]
             {
                 return previousHeight
             }
@@ -2434,7 +2443,7 @@ extension MyAppsViewController: UICollectionViewDelegateFlowLayout
                                                                         withHorizontalFittingPriority: .required, // Width is fixed
                                                                         verticalFittingPriority: .fittingSizeLevel) // Height can be as large as needed
             
-            self.cachedUpdateSizes[item.bundleIdentifier] = size
+            self.cachedUpdateSizes[cacheKey] = size
             return size
             
         case .activeApps, .inactiveApps:

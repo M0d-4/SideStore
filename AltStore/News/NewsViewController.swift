@@ -52,6 +52,7 @@ class NewsViewController: UICollectionViewController
     
     // Cache
     private var cachedCellSizes = [String: CGSize]()
+    private var appliedHorizontalMargins = [CGFloat]()
     private var cancellables = Set<AnyCancellable>()
     
     init?(source: Source?, coder: NSCoder)
@@ -148,6 +149,24 @@ class NewsViewController: UICollectionViewController
             self.collectionView.contentInset.bottom = 20
         }
     }
+    
+    override func viewDidLayoutSubviews()
+    {
+        super.viewDidLayoutSubviews()
+        
+        // Sidebar show/hide and rotation change the margins without recreating cells, so reapply them.
+        let margins = [self.view.layoutMargins.left, self.view.layoutMargins.right]
+        guard margins != self.appliedHorizontalMargins else { return }
+        
+        let isInitialPass = self.appliedHorizontalMargins.isEmpty
+        self.appliedHorizontalMargins = margins
+        guard !isInitialPass else { return }
+        
+        self.cachedCellSizes.removeAll()
+        DispatchQueue.main.async {
+            self.collectionView.reloadData()
+        }
+    }
 }
 
 private extension NewsViewController
@@ -176,8 +195,7 @@ private extension NewsViewController
             guard let self else { return }
             
             let cell = cell as! NewsCollectionViewCell
-            cell.contentView.layoutMargins.left = self.view.layoutMargins.left
-            cell.contentView.layoutMargins.right = self.view.layoutMargins.right
+            cell.contentView.applyHorizontalMargins(from: self.view)
             
             cell.titleLabel.text = newsItem.title
             cell.captionLabel.text = newsItem.caption
@@ -410,8 +428,7 @@ extension NewsViewController
         let footerView = collectionView.dequeueReusableSupplementaryView(ofKind: UICollectionView.elementKindSectionFooter, withReuseIdentifier: "AppBanner", for: indexPath) as! AppBannerFooterView
         guard let storeApp = item.storeApp else { return footerView }
         
-        footerView.layoutMargins.left = self.view.layoutMargins.left
-        footerView.layoutMargins.right = self.view.layoutMargins.right
+        footerView.applyHorizontalMargins(from: self.view)
         
         footerView.bannerView.button.isIndicatingActivity = false
         footerView.bannerView.configure(for: storeApp)
@@ -438,7 +455,7 @@ extension NewsViewController: UICollectionViewDelegateFlowLayout
     func collectionView(_ collectionView: UICollectionView, layout collectionViewLayout: UICollectionViewLayout, sizeForItemAt indexPath: IndexPath) -> CGSize
     {        
         let item = self.dataSource.item(at: indexPath)
-        let globallyUniqueID = item.globallyUniqueID ?? item.identifier
+        let globallyUniqueID = "\(item.globallyUniqueID ?? item.identifier)@\(collectionView.bounds.width)-\(collectionView.layoutMargins.left)-\(collectionView.layoutMargins.right)"
         
         if let previousSize = self.cachedCellSizes[globallyUniqueID]
         {

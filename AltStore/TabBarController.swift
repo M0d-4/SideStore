@@ -132,10 +132,12 @@ private extension TabBarController
               let navigationControllers = self.viewControllers, navigationControllers.count == Tab.allCases.count
         else { return }
         
+        let iconSize = CGSize(width: 24, height: 24)
+        
         let tabs = Tab.allCases.map { tab -> UITab in
             let viewController = navigationControllers[tab.rawValue]
             return UITab(title: viewController.tabBarItem.title ?? viewController.title ?? "",
-                         image: viewController.tabBarItem.image,
+                         image: Self.normalizedIcon(viewController.tabBarItem.image, size: iconSize),
                          identifier: tab.identifier) { _ in viewController }
         }
         
@@ -143,6 +145,23 @@ private extension TabBarController
         self.tabs = tabs
         self.selectedTab = tabs[Tab.news.rawValue]
         #endif
+    }
+    
+    static func normalizedIcon(_ image: UIImage?, size: CGSize) -> UIImage?
+    {
+        guard let image, image.size.width > 0, image.size.height > 0 else { return image }
+        
+        let scale = min(size.width / image.size.width, size.height / image.size.height)
+        let drawSize = CGSize(width: image.size.width * scale, height: image.size.height * scale)
+        let origin = CGPoint(x: (size.width - drawSize.width) / 2, y: (size.height - drawSize.height) / 2)
+        
+        let format = UIGraphicsImageRendererFormat.preferred()
+        let renderer = UIGraphicsImageRenderer(size: size, format: format)
+        let rendered = renderer.image { _ in
+            image.withTintColor(.black, renderingMode: .alwaysOriginal).draw(in: CGRect(origin: origin, size: drawSize))
+        }
+        
+        return rendered.withRenderingMode(.alwaysTemplate)
     }
     
     /// Identity-based selection when `UITab`s are in use (indices are not stable with the sidebar), index-based otherwise.

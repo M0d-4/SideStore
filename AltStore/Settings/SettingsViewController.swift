@@ -124,6 +124,7 @@ final class SettingsViewController: UITableViewController
     private var accountVerificationTask: Task<Void, Never>?
     
     private var prototypeHeaderFooterView: SettingsHeaderFooterView!
+    private var appliedHorizontalMargins = [CGFloat]()
     
     // Add outlet
     @IBOutlet private var betaTrackLabel: UILabel!
@@ -222,6 +223,23 @@ final class SettingsViewController: UITableViewController
     }
 
 
+    override func viewDidLayoutSubviews()
+    {
+        super.viewDidLayoutSubviews()
+        
+        // Sidebar show/hide and rotation change the margins without recreating headers and footers.
+        let margins = [self.tableView.layoutMargins.left, self.tableView.layoutMargins.right, self.tableView.safeAreaInsets.left, self.tableView.safeAreaInsets.right]
+        guard margins != self.appliedHorizontalMargins else { return }
+        
+        let isInitialPass = self.appliedHorizontalMargins.isEmpty
+        self.appliedHorizontalMargins = margins
+        guard !isInitialPass else { return }
+        
+        DispatchQueue.main.async {
+            self.tableView.reloadData()
+        }
+    }
+    
     override func viewDidLoad()
     {
         super.viewDidLoad()
@@ -497,6 +515,12 @@ private extension SettingsViewController
         settingsHeaderFooterView.button.isHidden = true
         
         settingsHeaderFooterView.layoutMargins.bottom = isHeader ? 0 : 8
+        
+        // Count the safe area (iPad sidebar) once. The content view preserves these margins, so it must not inset itself again.
+        settingsHeaderFooterView.insetsLayoutMarginsFromSafeArea = false
+        settingsHeaderFooterView.contentView.insetsLayoutMarginsFromSafeArea = false
+        settingsHeaderFooterView.layoutMargins.left = max(self.tableView.layoutMargins.left, self.tableView.safeAreaInsets.left + 30)
+        settingsHeaderFooterView.layoutMargins.right = max(self.tableView.layoutMargins.right, self.tableView.safeAreaInsets.right + 30)
         
         switch section
         {
