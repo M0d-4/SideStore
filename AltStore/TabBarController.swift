@@ -17,6 +17,18 @@ extension TabBarController
         case browse
         case myApps
         case settings
+        
+        var identifier: String
+        {
+            switch self
+            {
+            case .news: return "news"
+            case .sources: return "sources"
+            case .browse: return "browse"
+            case .myApps: return "myApps"
+            case .settings: return "settings"
+            }
+        }
     }
 }
 
@@ -47,6 +59,8 @@ final class TabBarController: UITabBarController
         
         let sourcesNavigationController = self.viewControllers![Tab.sources.rawValue] as! UINavigationController
         self.sourcesViewController = sourcesNavigationController.viewControllers.first as? SourcesViewController
+        
+        self.configureSidebarIfNeeded()
     }
     
     override func viewDidAppear(_ animated: Bool)
@@ -92,7 +106,7 @@ extension TabBarController
             self.sourcesViewController?.deepLinkSourceURL = sourceURL
         }
         
-        self.selectedIndex = Tab.sources.rawValue
+        self.select(.sources)
     }
 }
 
@@ -100,11 +114,60 @@ private extension TabBarController
 {
     @objc func importApp(_ notification: Notification)
     {
-        self.selectedIndex = Tab.myApps.rawValue
+        self.select(.myApps)
     }
 
     @objc func openErrorLog(_ notification: Notification)
     {
-        self.selectedIndex = Tab.settings.rawValue
+        self.select(.settings)
+    }
+    
+    /// iPad on iOS 18+: rebuild the storyboard tabs as `UITab`s so the system offers the sidebar.
+    /// The existing navigation controllers are reused as-is, so deep links and per-tab state keep working.
+    /// iPhone and iPad on iOS 17 and earlier keep the regular tab bar.
+    func configureSidebarIfNeeded()
+    {
+        #if os(iOS)
+        guard #available(iOS 18.0, *), UIDevice.current.userInterfaceIdiom == .pad,
+              let navigationControllers = self.viewControllers, navigationControllers.count == Tab.allCases.count
+        else { return }
+        
+        let tabs = Tab.allCases.map { tab -> UITab in
+            let viewController = navigationControllers[tab.rawValue]
+            return UITab(title: viewController.tabBarItem.title ?? viewController.title ?? "",
+                         image: viewController.tabBarItem.image,
+                         identifier: tab.identifier) { _ in viewController }
+        }
+        
+        self.mode = .tabSidebar
+        self.tabs = tabs
+        self.selectedTab = tabs[Tab.news.rawValue]
+        #endif
+    }
+    
+    /// Identity-based selection when `UITab`s are in use (indices are not stable with the sidebar), index-based otherwise.
+    func select(_ tab: Tab)
+    {
+        #if os(iOS)
+        if #available(iOS 18.0, *), self.sidebarTabsActive,
+           let match = self.tabs.first(where: { $0.identifier == tab.identifier })
+        {
+            self.selectedTab = match
+            return
+        }
+        #endif
+        
+        self.selectedIndex = tab.rawValue
+    }
+    
+    var sidebarTabsActive: Bool
+    {
+        #if os(iOS)
+        if #available(iOS 18.0, *)
+        {
+            return UIDevice.current.userInterfaceIdiom == .pad && !self.tabs.isEmpty
+        }
+        #endif
+        return false
     }
 }
