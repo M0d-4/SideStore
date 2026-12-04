@@ -180,6 +180,7 @@ final class SettingsViewController: UITableViewController
         // Update your model/preferences
         UserDefaults.standard.betaUdpatesTrack = channel
         updateReleaseChannelButtonTitle()
+        StoreApp.reapplyReleaseTrackSelectionForAllApps()
     }
     
     private func updateReleaseChannelButtonTitle() {
@@ -235,8 +236,26 @@ final class SettingsViewController: UITableViewController
         self.appliedHorizontalMargins = margins
         guard !isInitialPass else { return }
         
+        // Animate headers and footers along with the rows when the sidebar is shown, hidden or resized.
         DispatchQueue.main.async {
-            self.tableView.reloadData()
+            for section in 0 ..< self.tableView.numberOfSections
+            {
+                if let header = self.tableView.headerView(forSection: section) as? SettingsHeaderFooterView
+                {
+                    self.applyHorizontalMargins(to: header)
+                }
+                
+                if let footer = self.tableView.footerView(forSection: section) as? SettingsHeaderFooterView
+                {
+                    self.applyHorizontalMargins(to: footer)
+                }
+            }
+            
+            UIView.animate(withDuration: 0.3, delay: 0, options: [.beginFromCurrentState, .allowUserInteraction]) {
+                self.tableView.beginUpdates()
+                self.tableView.endUpdates()
+                self.tableView.layoutIfNeeded()
+            }
         }
     }
     
@@ -508,6 +527,15 @@ private extension SettingsViewController
         }
     }
     
+    /// Count the safe area (iPad sidebar) once. The content view preserves these margins, so it must not inset itself again.
+    private func applyHorizontalMargins(to settingsHeaderFooterView: SettingsHeaderFooterView)
+    {
+        settingsHeaderFooterView.insetsLayoutMarginsFromSafeArea = false
+        settingsHeaderFooterView.contentView.insetsLayoutMarginsFromSafeArea = false
+        settingsHeaderFooterView.layoutMargins.left = max(self.tableView.layoutMargins.left, self.tableView.safeAreaInsets.left + 30)
+        settingsHeaderFooterView.layoutMargins.right = max(self.tableView.layoutMargins.right, self.tableView.safeAreaInsets.right + 30)
+    }
+    
     private func prepare(_ settingsHeaderFooterView: SettingsHeaderFooterView, for section: Section, isHeader: Bool)
     {
         settingsHeaderFooterView.primaryLabel.isHidden = !isHeader
@@ -516,11 +544,7 @@ private extension SettingsViewController
         
         settingsHeaderFooterView.layoutMargins.bottom = isHeader ? 0 : 8
         
-        // Count the safe area (iPad sidebar) once. The content view preserves these margins, so it must not inset itself again.
-        settingsHeaderFooterView.insetsLayoutMarginsFromSafeArea = false
-        settingsHeaderFooterView.contentView.insetsLayoutMarginsFromSafeArea = false
-        settingsHeaderFooterView.layoutMargins.left = max(self.tableView.layoutMargins.left, self.tableView.safeAreaInsets.left + 30)
-        settingsHeaderFooterView.layoutMargins.right = max(self.tableView.layoutMargins.right, self.tableView.safeAreaInsets.right + 30)
+        self.applyHorizontalMargins(to: settingsHeaderFooterView)
         
         switch section
         {
@@ -785,6 +809,9 @@ private extension SettingsViewController
         betaTrackPopupButton.isEnabled = sender.isOn
         // update it in database
         UserDefaults.standard.isBetaUpdatesEnabled = sender.isOn
+        
+        // The selected version is stored per app, so re-select it or a previously offered nightly stays in My Apps.
+        StoreApp.reapplyReleaseTrackSelectionForAllApps()
     }
     
     @IBAction func toggleIsBackgroundRefreshEnabled(_ sender: UISwitch)

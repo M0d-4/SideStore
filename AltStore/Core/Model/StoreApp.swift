@@ -132,6 +132,30 @@ extension StoreApp {
     {
         return betaReleases ?? releases?.releases?.compactMap { $0 }
     }
+    
+    func reapplyReleaseTrackSelection()
+    {
+        guard let releases = getReleases(default: stableTrack), !releases.isEmpty else { return }
+        try? self.setVersions(releases)
+    }
+    
+    static let didReapplyReleaseTracksNotification = Notification.Name("SideStore.didReapplyReleaseTracksNotification")
+    
+    /// Re-select versions for every app on a background context, save, then notify so update lists refresh.
+    static func reapplyReleaseTrackSelectionForAllApps()
+    {
+        let context = DatabaseManager.shared.persistentContainer.newBackgroundContext()
+        context.perform {
+            let apps = StoreApp.all(in: context)
+            for app in apps { app.reapplyReleaseTrackSelection() }
+            
+            if context.hasChanges { try? context.save() }
+            
+            DispatchQueue.main.async {
+                NotificationCenter.default.post(name: StoreApp.didReapplyReleaseTracksNotification, object: nil)
+            }
+        }
+    }
 }
 
 

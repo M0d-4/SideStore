@@ -77,6 +77,7 @@ class MyAppsViewController: UICollectionViewController
         super.init(coder: aDecoder)
         
         NotificationCenter.default.addObserver(self, selector: #selector(MyAppsViewController.didFetchSource(_:)), name: AppManager.didFetchSourceNotification, object: nil)
+        NotificationCenter.default.addObserver(self, selector: #selector(MyAppsViewController.didReapplyReleaseTracks(_:)), name: StoreApp.didReapplyReleaseTracksNotification, object: nil)
         NotificationCenter.default.addObserver(self, selector: #selector(MyAppsViewController.importApp(_:)), name: AppDelegate.importAppDeepLinkNotification, object: nil)
         NotificationCenter.default.addObserver(self, selector: #selector(MyAppsViewController.appIDsViewControllerDidDismiss(_:)), name: AppIDsViewController.didDismissNotification, object: nil)
     }
@@ -196,7 +197,11 @@ class MyAppsViewController: UICollectionViewController
         
         self.cachedUpdateSizes.removeAll()
         DispatchQueue.main.async {
-            self.collectionView.reloadData()
+            UIView.animate(withDuration: 0.3, delay: 0, options: [.beginFromCurrentState, .allowUserInteraction]) {
+                self.refreshHorizontalMargins()
+                self.collectionView.collectionViewLayout.invalidateLayout()
+                self.collectionView.layoutIfNeeded()
+            }
         }
     }
 
@@ -656,6 +661,37 @@ private extension MyAppsViewController
 
 private extension MyAppsViewController
 {
+    func refreshHorizontalMargins()
+    {
+        for cell in self.collectionView.visibleCells
+        {
+            cell.applyHorizontalMargins(from: self.view)
+        }
+        
+        for headerView in self.collectionView.visibleSupplementaryViews(ofKind: UICollectionView.elementKindSectionHeader)
+        {
+            headerView.applyHorizontalMargins(from: self.view)
+        }
+    }
+    
+    /// The beta toggle or track changed: the stored "latest version" per app was re-selected, so rebuild the updates list.
+    @objc func didReapplyReleaseTracks(_ notification: Notification)
+    {
+        self.cachedUpdateSizes.removeAll()
+        
+        do
+        {
+            try self.updatesDataSource.fetchedResultsController.performFetch()
+        }
+        catch
+        {
+            debugLog("[SideStore] Failed to refetch updates after release track change: \(error)")
+        }
+        
+        self.collectionView.reloadData()
+        self.update()
+    }
+    
     func update()
     {
         self.updateUnsupportedUpdates()

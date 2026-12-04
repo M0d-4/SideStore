@@ -164,13 +164,30 @@ class NewsViewController: UICollectionViewController
         
         self.cachedCellSizes.removeAll()
         DispatchQueue.main.async {
-            self.collectionView.reloadData()
+            UIView.animate(withDuration: 0.3, delay: 0, options: [.beginFromCurrentState, .allowUserInteraction]) {
+                self.refreshHorizontalMargins()
+                self.collectionView.collectionViewLayout.invalidateLayout()
+                self.collectionView.layoutIfNeeded()
+            }
         }
     }
 }
 
 private extension NewsViewController
 {
+    func refreshHorizontalMargins()
+    {
+        for cell in self.collectionView.visibleCells
+        {
+            cell.contentView.applyHorizontalMargins(from: self.view)
+        }
+        
+        for footerView in self.collectionView.visibleSupplementaryViews(ofKind: UICollectionView.elementKindSectionFooter)
+        {
+            footerView.applyHorizontalMargins(from: self.view)
+        }
+    }
+    
     func preparePipeline()
     {
         AppManager.shared.$updateSourcesResult
