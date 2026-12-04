@@ -146,7 +146,7 @@ private extension TabBarController
     }
     
     /// Identity-based selection when `UITab`s are in use (indices are not stable with the sidebar), index-based otherwise.
-    func select(_ tab: Tab)
+    private func select(_ tab: Tab)
     {
         #if os(iOS)
         if #available(iOS 18.0, *), self.sidebarTabsActive,
