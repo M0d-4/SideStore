@@ -45,10 +45,6 @@ public struct AnisetteConfig: Codable, Equatable {
 
 public actor AnisetteConfigManager {
     public static let shared = AnisetteConfigManager()
-
-    public static func normalizedClientInfo(_ clientInfo: String) -> String {
-        clientInfo.replacingOccurrences(of: "<macOS;", with: "<Mac OS X;", options: .caseInsensitive)
-    }
     
     public nonisolated var anisetteIdentifier: String? {
         get { Keychain.shared.identifier }
@@ -134,8 +130,7 @@ public actor AnisetteConfigManager {
             return config
         }()
 
-        let rawClientInfo        = (udClientInfo?.isEmpty == false ? udClientInfo : fileConfig?.clientInfo) ?? AppConstants.Anisette.defaultClientInfo
-        let resolvedClientInfo   = Self.normalizedClientInfo(rawClientInfo)
+        let resolvedClientInfo   = (udClientInfo?.isEmpty == false ? udClientInfo : fileConfig?.clientInfo) ?? AppConstants.Anisette.defaultClientInfo
         let resolvedUserAgent    = (udUserAgent?.isEmpty == false ? udUserAgent : fileConfig?.userAgent) ?? AppConstants.Anisette.defaultUserAgent
         let resolvedDeviceID     = (udDeviceID?.isEmpty == false ? udDeviceID : fileConfig?.customDeviceID)
         let resolvedLocalUserID  = (udLocalUserID?.isEmpty == false ? udLocalUserID : fileConfig?.customLocalUserID)
@@ -161,7 +156,7 @@ public actor AnisetteConfigManager {
     public func makeRequestHeaders() -> AnisetteRequestHeaders {
         let config = loadConfig()
         return AnisetteRequestHeaders().with {
-            $0.clientInfo = Self.normalizedClientInfo(config.clientInfo.isEmpty ? AppConstants.Anisette.defaultClientInfo : config.clientInfo)
+            $0.clientInfo = config.clientInfo.isEmpty ? AppConstants.Anisette.defaultClientInfo : config.clientInfo
             $0.userAgent  = config.userAgent.isEmpty ? AppConstants.Anisette.defaultUserAgent : config.userAgent
             if let customLU = config.customLocalUserID, !customLU.isEmpty { $0.localUserID = customLU }
             if let customDev = config.customDeviceID, !customDev.isEmpty { $0.deviceID = customDev }

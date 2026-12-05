@@ -53,6 +53,7 @@ class NewsViewController: UICollectionViewController
     // Cache
     private var cachedCellSizes = [String: CGSize]()
     private var appliedHorizontalMargins = [CGFloat]()
+    private var pendingPositionSnapshot: ViewPositionSnapshot?
     private var cancellables = Set<AnyCancellable>()
     
     init?(source: Source?, coder: NSCoder)
@@ -162,13 +163,25 @@ class NewsViewController: UICollectionViewController
         self.appliedHorizontalMargins = margins
         guard !isInitialPass else { return }
         
-        // Synchronous so it joins the sidebar's own animation instead of starting after it.
+        // Apply the new layout instantly, then slide every view from where it was.
+        let snapshot = self.pendingPositionSnapshot ?? ViewPositionSnapshot(roots: self.collectionView.visibleLayoutRoots)
+        self.pendingPositionSnapshot = nil
+        
         self.cachedCellSizes.removeAll()
-        UIView.animate(withDuration: 0.3, delay: 0, options: [.beginFromCurrentState, .allowUserInteraction]) {
+        UIView.performWithoutAnimation {
             self.refreshHorizontalMargins()
             self.collectionView.collectionViewLayout.invalidateLayout()
             self.collectionView.layoutIfNeeded()
         }
+        snapshot.animateToCurrent()
+    }
+    
+    override func viewSafeAreaInsetsDidChange()
+    {
+        super.viewSafeAreaInsetsDidChange()
+        
+        guard self.viewIfLoaded?.window != nil, !self.appliedHorizontalMargins.isEmpty else { return }
+        self.pendingPositionSnapshot = ViewPositionSnapshot(roots: self.collectionView.visibleLayoutRoots)
     }
 }
 

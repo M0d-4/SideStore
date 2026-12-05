@@ -40,6 +40,7 @@ final class SourcesViewController: UICollectionViewController
     private var placeholderViewCenterYConstraint: NSLayoutConstraint!
     
     private var appliedHorizontalMargins = [CGFloat]()
+    private var pendingPositionSnapshot: ViewPositionSnapshot?
     
     override func viewDidLoad()
     {
@@ -118,6 +119,14 @@ final class SourcesViewController: UICollectionViewController
         self.handleAddSourceDeepLink()
     }
     
+    override func viewSafeAreaInsetsDidChange()
+    {
+        super.viewSafeAreaInsetsDidChange()
+        
+        guard self.viewIfLoaded?.window != nil, !self.appliedHorizontalMargins.isEmpty else { return }
+        self.pendingPositionSnapshot = ViewPositionSnapshot(roots: self.collectionView.visibleLayoutRoots)
+    }
+    
     override func viewDidLayoutSubviews() 
     {
         super.viewDidLayoutSubviews()
@@ -132,7 +141,10 @@ final class SourcesViewController: UICollectionViewController
             
             if !isInitialPass
             {
-                UIView.animate(withDuration: 0.3, delay: 0, options: [.beginFromCurrentState, .allowUserInteraction]) {
+                let snapshot = self.pendingPositionSnapshot ?? ViewPositionSnapshot(roots: self.collectionView.visibleLayoutRoots)
+                self.pendingPositionSnapshot = nil
+                
+                UIView.performWithoutAnimation {
                     for cell in self.collectionView.visibleCells
                     {
                         cell.applyHorizontalMargins(from: self.view)
@@ -141,6 +153,7 @@ final class SourcesViewController: UICollectionViewController
                     self.collectionView.collectionViewLayout.invalidateLayout()
                     self.collectionView.layoutIfNeeded()
                 }
+                snapshot.animateToCurrent()
             }
         }
         

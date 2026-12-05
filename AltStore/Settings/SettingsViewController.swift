@@ -125,6 +125,7 @@ final class SettingsViewController: UITableViewController
     
     private var prototypeHeaderFooterView: SettingsHeaderFooterView!
     private var appliedHorizontalMargins = [CGFloat]()
+    private var pendingPositionSnapshot: ViewPositionSnapshot?
     
     // Add outlet
     @IBOutlet private var betaTrackLabel: UILabel!
@@ -236,9 +237,11 @@ final class SettingsViewController: UITableViewController
         self.appliedHorizontalMargins = margins
         guard !isInitialPass else { return }
         
-        // Runs synchronously on purpose: while the sidebar animates, this joins its animation (duration and curve are inherited),
-        // so header and footer text slides together with the rows. Outside a system animation it falls back to 0.3s.
-        UIView.animate(withDuration: 0.3, delay: 0, options: [.beginFromCurrentState, .allowUserInteraction]) {
+        // Apply the new layout instantly, then slide every row, header and footer from where it was.
+        let snapshot = self.pendingPositionSnapshot ?? ViewPositionSnapshot(roots: self.tableView.visibleLayoutRoots)
+        self.pendingPositionSnapshot = nil
+        
+        UIView.performWithoutAnimation {
             for section in 0 ..< self.tableView.numberOfSections
             {
                 if let header = self.tableView.headerView(forSection: section) as? SettingsHeaderFooterView
@@ -254,9 +257,17 @@ final class SettingsViewController: UITableViewController
                 }
             }
             
-            self.tableView.beginUpdates()
-            self.tableView.endUpdates()
+            self.tableView.layoutIfNeeded()
         }
+        snapshot.animateToCurrent()
+    }
+    
+    override func viewSafeAreaInsetsDidChange()
+    {
+        super.viewSafeAreaInsetsDidChange()
+        
+        guard self.viewIfLoaded?.window != nil, !self.appliedHorizontalMargins.isEmpty else { return }
+        self.pendingPositionSnapshot = ViewPositionSnapshot(roots: self.tableView.visibleLayoutRoots)
     }
     
     override func viewDidLoad()

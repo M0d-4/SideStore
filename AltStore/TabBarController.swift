@@ -40,6 +40,14 @@ final class TabBarController: UITabBarController
     
     private var sourcesViewController: SourcesViewController!
     private var badgeObservations = [NSKeyValueObservation]()
+    private var sidebarTabsByIdentifier = [String: AnyObject]()
+    private var rootNavigationControllers = [UINavigationController]()
+    private var originalTitleModes = [ObjectIdentifier: UINavigationItem.LargeTitleDisplayMode]()
+    
+    /// Experimental: the system only lets users drag-reorder sidebar rows that live inside a `UITabGroup`
+    /// with `allowsReordering`. The cost is that the tab bar layout then shows one "SideStore" tab (with a menu)
+    /// plus Settings, instead of five tabs. Set to false to go back to five flat tabs.
+    private static let usesSidebarTabGroup = true
     
     required init?(coder aDecoder: NSCoder)
     {
@@ -62,6 +70,12 @@ final class TabBarController: UITabBarController
         self.sourcesViewController = sourcesNavigationController.viewControllers.first as? SourcesViewController
         
         self.configureSidebarIfNeeded()
+    }
+    
+    override func viewDidLayoutSubviews()
+    {
+        super.viewDidLayoutSubviews()
+        self.updateTitleCentering()
     }
     
     override func viewDidAppear(_ animated: Bool)
@@ -133,6 +147,8 @@ private extension TabBarController
               let navigationControllers = self.viewControllers, navigationControllers.count == Tab.allCases.count
         else { return }
         
+        // Asset icons and the SF Symbol used for Browse have different intrinsic sizes, which indents that row's label.
+        // Redraw every icon into one canvas so the sidebar rows line up.
         let iconSize = CGSize(width: 24, height: 24)
         
         let tabs = Tab.allCases.map { tab -> UITab in
@@ -148,9 +164,28 @@ private extension TabBarController
             tabs[tab.rawValue].allowsHiding = (tab != .settings)
         }
         
+        self.rootNavigationControllers = navigationControllers.compactMap { $0 as? UINavigationController }
+        for tab in tabs { self.sidebarTabsByIdentifier[tab.identifier] = tab }
+        
         self.mode = .tabSidebar
         self.customizationIdentifier = "SideStore.MainTabs"
-        self.tabs = tabs
+        
+        if Self.usesSidebarTabGroup
+        {
+            let reorderable = Tab.allCases.filter { $0 != .settings }.map { tabs[$0.rawValue] }
+            let group = UITabGroup(title: "SideStore",
+                                   image: UIImage(systemName: "square.grid.2x2"),
+                                   identifier: "group.main",
+                                   children: reorderable)
+            group.allowsReordering = true
+            group.selectedChild = tabs[Tab.news.rawValue]
+            self.sidebarTabsByIdentifier[group.identifier] = group
+            self.tabs = [group, tabs[Tab.settings.rawValue]]
+        }
+        else
+        {
+            self.tabs = tabs
+        }
         
         // The My Apps update badge is set on the navigation controller's tabBarItem, which UITab does not read.
         // Mirror every item's badge onto its UITab so the sidebar and the floating tab bar show it too.
@@ -165,6 +200,32 @@ private extension TabBarController
         }
         self.selectedTab = tabs[Tab.news.rawValue]
         #endif
+    }
+    
+    /// Large titles hang at the leading edge, which in the sidebar layout is far from the visible area's center.
+    /// Use inline (centered) titles while the sidebar is showing and restore each screen's own mode otherwise.
+    func updateTitleCentering()
+    {
+        guard UIDevice.current.userInterfaceIdiom == .pad, !self.rootNavigationControllers.isEmpty else { return }
+        
+        let sidebarShowing = (self.selectedViewController?.viewIfLoaded?.safeAreaInsets.left ?? 0) > 50
+        
+        for navigationController in self.rootNavigationControllers
+        {
+            guard let root = navigationController.viewControllers.first else { continue }
+            let key = ObjectIdentifier(root)
+            
+            if self.originalTitleModes[key] == nil
+            {
+                self.originalTitleModes[key] = root.navigationItem.largeTitleDisplayMode
+            }
+            
+            let desired: UINavigationItem.LargeTitleDisplayMode = sidebarShowing ? .never : (self.originalTitleModes[key] ?? .automatic)
+            if root.navigationItem.largeTitleDisplayMode != desired
+            {
+                root.navigationItem.largeTitleDisplayMode = desired
+            }
+        }
     }
     
     static func normalizedIcon(_ image: UIImage?, size: CGSize) -> UIImage?
@@ -189,7 +250,7 @@ private extension TabBarController
     {
         #if os(iOS)
         if #available(iOS 18.0, *), self.sidebarTabsActive,
-           let match = self.tabs.first(where: { $0.identifier == tab.identifier })
+           let match = self.sidebarTabsByIdentifier[tab.identifier] as? UITab
         {
             self.selectedTab = match
             return

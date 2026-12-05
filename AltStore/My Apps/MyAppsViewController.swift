@@ -59,6 +59,7 @@ class MyAppsViewController: UICollectionViewController
     private var didChangeActiveApps = false
     private var previousInactiveAppsCount = 0
     private var statusDotView: UIView?
+    private var pendingPositionSnapshot: ViewPositionSnapshot?
     
     private var _imagePickerInstalledApp: InstalledApp?
     private var _viewDidAppear = false
@@ -132,8 +133,8 @@ class MyAppsViewController: UICollectionViewController
         if let navigationBar = self.navigationController?.navigationBar
         {
             navigationBar.addSubview(self.sideloadingProgressView)
-            NSLayoutConstraint.activate([self.sideloadingProgressView.leadingAnchor.constraint(equalTo: navigationBar.leadingAnchor),
-                                         self.sideloadingProgressView.trailingAnchor.constraint(equalTo: navigationBar.trailingAnchor),
+            NSLayoutConstraint.activate([self.sideloadingProgressView.leadingAnchor.constraint(equalTo: navigationBar.safeAreaLayoutGuide.leadingAnchor),
+                                         self.sideloadingProgressView.trailingAnchor.constraint(equalTo: navigationBar.safeAreaLayoutGuide.trailingAnchor),
                                          self.sideloadingProgressView.bottomAnchor.constraint(equalTo: navigationBar.bottomAnchor)])
         }
         
@@ -187,6 +188,8 @@ class MyAppsViewController: UICollectionViewController
     {
         super.viewDidLayoutSubviews()
         
+        self.refreshStatusDotIfNeeded()
+        
         // Sidebar show/hide and rotation change the margins without recreating cells, so reapply them.
         let margins = [self.view.layoutMargins.left, self.view.layoutMargins.right]
         guard margins != self.appliedHorizontalMargins else { return }
@@ -195,13 +198,26 @@ class MyAppsViewController: UICollectionViewController
         self.appliedHorizontalMargins = margins
         guard !isInitialPass else { return }
         
-        // Synchronous so it joins the sidebar's own animation instead of starting after it.
+        // Apply the new layout instantly, then slide every view from where it was.
+        let snapshot = self.pendingPositionSnapshot ?? ViewPositionSnapshot(roots: self.collectionView.visibleLayoutRoots)
+        self.pendingPositionSnapshot = nil
+        
         self.cachedUpdateSizes.removeAll()
-        UIView.animate(withDuration: 0.3, delay: 0, options: [.beginFromCurrentState, .allowUserInteraction]) {
+        UIView.performWithoutAnimation {
             self.refreshHorizontalMargins()
             self.collectionView.collectionViewLayout.invalidateLayout()
             self.collectionView.layoutIfNeeded()
         }
+        snapshot.animateToCurrent()
+    }
+    
+    override func viewSafeAreaInsetsDidChange()
+    {
+        super.viewSafeAreaInsetsDidChange()
+        
+        // Called before the layout pass that moves everything, so this is the last chance to record the old positions.
+        guard self.viewIfLoaded?.window != nil, !self.appliedHorizontalMargins.isEmpty else { return }
+        self.pendingPositionSnapshot = ViewPositionSnapshot(roots: self.collectionView.visibleLayoutRoots)
     }
 
     override func viewDidAppear(_ animated: Bool)
@@ -222,118 +238,154 @@ class MyAppsViewController: UICollectionViewController
     }
     
     private var statusDotIsReady = false
+    private var inlineTitleView: UIView?
+    private var inlineStatusDot: UIView?
+    private var statusDotSidebarLayout: Bool?
     
+    /// iPad with the sidebar showing: the sidebar adds a leading safe-area inset of roughly 330 pt.
+    private var isSidebarLayout: Bool
+    {
+        return UIDevice.current.userInterfaceIdiom == .pad && self.view.safeAreaInsets.left > 50
+    }
+    
+    /// Minimuxer status (green = ready, red = not ready, e.g. the VPN is off) drawn next to the "My Apps" title.
+    /// Tab bar layout: a dot inside the large title view. Sidebar layout: the title is inline and centered, and the
+    /// dot is part of a custom titleView, so it moves with the title instead of chasing private views.
     private func updateStatusDot(isReady: Bool)
     {
         DispatchQueue.main.async { [weak self] in
             guard let self else { return }
-            
             self.statusDotIsReady = isReady
-            
-            if let navigationBar = self.navigationController?.navigationBar as? NavigationBar
-            {
-                navigationBar.layoutObserver = { [weak self] in self?.layoutStatusDot() }
-            }
-            
-            self.layoutStatusDot()
+            self.applyStatusDot()
         }
     }
     
-    private func visibleTitleLabel(in navigationBar: UINavigationBar) -> UILabel?
+    private func refreshStatusDotIfNeeded()
     {
-        let title = NSLocalizedString("My Apps", comment: "")
-        var best: UILabel?
-        
-        func visit(_ view: UIView)
-        {
-            if let label = view as? UILabel,
-               !label.isHidden, label.alpha > 0.01, label.window != nil,
-               (label.text ?? label.attributedText?.string) == title,
-               label.font.pointSize > (best?.font.pointSize ?? 0)
-            {
-                best = label
-            }
-            
-            view.subviews.forEach(visit)
-        }
-        
-        visit(navigationBar)
-        return best
+        let sidebar = self.isSidebarLayout
+        let attached = sidebar ? (self.inlineStatusDot?.window != nil) : (self.statusDotView?.window != nil)
+        guard sidebar != self.statusDotSidebarLayout || !attached else { return }
+        self.applyStatusDot()
     }
     
-    private func layoutStatusDot()
+    private func findView(in root: UIView, where predicate: (UIView) -> Bool) -> UIView?
     {
-        guard let navigationBar = self.navigationController?.navigationBar else { return }
-        
-        let isTopmost = self.navigationController?.topViewController === self && self.viewIfLoaded?.window != nil
-        guard isTopmost, let label = self.visibleTitleLabel(in: navigationBar) else {
-            self.statusDotView?.alpha = 0
-            return
-        }
-        
-        let dot: UIView
-        if let existing = self.statusDotView
+        if predicate(root) { return root }
+        for subview in root.subviews
         {
-            dot = existing
+            if let match = self.findView(in: subview, where: predicate) { return match }
         }
-        else
-        {
-            dot = UIView(frame: CGRect(x: 0, y: 0, width: 7, height: 7))
-            dot.layer.cornerRadius = 3.5
-            dot.isUserInteractionEnabled = false
-            dot.alpha = 0
-            self.statusDotView = dot
-        }
-        
-        if dot.superview !== navigationBar
-        {
-            navigationBar.addSubview(dot)
-        }
-        else if navigationBar.subviews.last !== dot
-        {
-            navigationBar.bringSubviewToFront(dot)
-        }
-        
-        // Place the dot at the top-right of the title text, whatever the label's alignment.
-        let font: UIFont = label.font
-        let text = label.text ?? label.attributedText?.string ?? ""
-        let textWidth = (text as NSString).size(withAttributes: [.font: font]).width
-        let frame = label.convert(label.bounds, to: navigationBar)
-        
-        let startX: CGFloat
-        switch label.textAlignment
-        {
-        case .center: startX = frame.minX + (frame.width - textWidth) / 2
-        case .right: startX = frame.maxX - textWidth
-        default: startX = frame.minX
-        }
-        
-        let capTop = frame.midY - font.lineHeight / 2 + (font.ascender - font.capHeight)
-        dot.bounds = CGRect(x: 0, y: 0, width: 7, height: 7)
-        dot.center = CGPoint(x: startX + textWidth + 4.5, y: capTop + 2.5)
+        return nil
+    }
+    
+    private func applyStatusDot()
+    {
+        let sidebar = self.isSidebarLayout
+        self.statusDotSidebarLayout = sidebar
         
         let targetColor: UIColor = self.statusDotIsReady ? .systemGreen : .systemRed
         
-        if dot.alpha < 0.01
+        if sidebar
         {
-            dot.backgroundColor = targetColor
-            dot.transform = CGAffineTransform(scaleX: 0.01, y: 0.01)
-            UIView.animate(withDuration: 0.35, delay: 0.1, usingSpringWithDamping: 0.6, initialSpringVelocity: 0.8, options: [], animations: {
-                dot.transform = .identity
-                dot.alpha = 1.0
-            }, completion: nil)
-        }
-        else if dot.backgroundColor != targetColor
-        {
-            UIView.animate(withDuration: 0.25, delay: 0.0, options: [.beginFromCurrentState, .curveEaseInOut]) {
+            self.statusDotView?.removeFromSuperview()
+            self.statusDotView = nil
+            
+            if self.inlineTitleView == nil
+            {
+                let label = UILabel()
+                label.translatesAutoresizingMaskIntoConstraints = false
+                label.text = NSLocalizedString("My Apps", comment: "")
+                label.font = UIFont.systemFont(ofSize: 17, weight: .semibold)
+                label.textColor = .label
+                
+                let dot = UIView()
+                dot.translatesAutoresizingMaskIntoConstraints = false
+                dot.layer.cornerRadius = 3
                 dot.backgroundColor = targetColor
-                dot.transform = CGAffineTransform(scaleX: 1.25, y: 1.25)
-            } completion: { _ in
-                UIView.animate(withDuration: 0.15, delay: 0.0, options: .curveEaseInOut) {
-                    dot.transform = .identity
+                
+                let container = UIView()
+                container.addSubview(label)
+                container.addSubview(dot)
+                NSLayoutConstraint.activate([
+                    label.leadingAnchor.constraint(equalTo: container.leadingAnchor),
+                    label.topAnchor.constraint(equalTo: container.topAnchor),
+                    label.bottomAnchor.constraint(equalTo: container.bottomAnchor),
+                    container.trailingAnchor.constraint(equalTo: label.trailingAnchor, constant: 10),
+                    dot.leadingAnchor.constraint(equalTo: label.trailingAnchor, constant: 3),
+                    dot.topAnchor.constraint(equalTo: label.topAnchor, constant: 2),
+                    dot.widthAnchor.constraint(equalToConstant: 6),
+                    dot.heightAnchor.constraint(equalToConstant: 6)
+                ])
+                
+                self.inlineTitleView = container
+                self.inlineStatusDot = dot
+            }
+            
+            if self.navigationItem.titleView !== self.inlineTitleView
+            {
+                self.navigationItem.titleView = self.inlineTitleView
+            }
+            
+            if let dot = self.inlineStatusDot, dot.backgroundColor != targetColor
+            {
+                UIView.animate(withDuration: 0.25) { dot.backgroundColor = targetColor }
+            }
+            return
+        }
+        
+        // Tab bar layout: original behavior, a dot inside the large title view.
+        if self.navigationItem.titleView === self.inlineTitleView, self.inlineTitleView != nil
+        {
+            self.navigationItem.titleView = nil
+        }
+        
+        guard let navigationBar = self.navigationController?.navigationBar,
+              let largeTitleView = self.findView(in: navigationBar, where: { NSStringFromClass(type(of: $0)).contains("LargeTitle") })
+        else { return }
+        
+        if let existingDot = self.statusDotView, existingDot.superview == largeTitleView
+        {
+            if existingDot.backgroundColor != targetColor
+            {
+                UIView.animate(withDuration: 0.25, delay: 0.0, options: [.beginFromCurrentState, .curveEaseInOut]) {
+                    existingDot.backgroundColor = targetColor
+                    existingDot.transform = CGAffineTransform(scaleX: 1.25, y: 1.25)
+                } completion: { _ in
+                    UIView.animate(withDuration: 0.15, delay: 0.0, options: .curveEaseInOut) {
+                        existingDot.transform = .identity
+                    }
                 }
             }
+            return
         }
+        
+        self.statusDotView?.removeFromSuperview()
+        
+        let titleText = NSLocalizedString("My Apps", comment: "")
+        let font = UIFont.systemFont(ofSize: 34, weight: .bold)
+        let textWidth = titleText.size(withAttributes: [.font: font]).width
+        let leftMargin: CGFloat = UIDevice.current.userInterfaceIdiom == .pad ? 24 : 20
+        
+        let dot = UIView()
+        dot.translatesAutoresizingMaskIntoConstraints = false
+        dot.layer.cornerRadius = 3.5
+        dot.transform = CGAffineTransform(scaleX: 0.01, y: 0.01)
+        dot.alpha = 0.0
+        dot.backgroundColor = targetColor
+        largeTitleView.addSubview(dot)
+        self.statusDotView = dot
+        
+        NSLayoutConstraint.activate([
+            dot.leadingAnchor.constraint(equalTo: largeTitleView.leadingAnchor, constant: leftMargin + textWidth - 2),
+            dot.bottomAnchor.constraint(equalTo: largeTitleView.bottomAnchor, constant: -32),
+            dot.widthAnchor.constraint(equalToConstant: 7),
+            dot.heightAnchor.constraint(equalToConstant: 7)
+        ])
+        
+        UIView.animate(withDuration: 0.35, delay: 0.1, usingSpringWithDamping: 0.6, initialSpringVelocity: 0.8, options: [], animations: {
+            dot.transform = .identity
+            dot.alpha = 1.0
+        }, completion: nil)
     }
     
     override func prepare(for segue: UIStoryboardSegue, sender: Any?)
@@ -704,6 +756,12 @@ private extension MyAppsViewController
         for headerView in self.collectionView.visibleSupplementaryViews(ofKind: UICollectionView.elementKindSectionHeader)
         {
             headerView.applyHorizontalMargins(from: self.view)
+        }
+        
+        for footerView in self.collectionView.visibleSupplementaryViews(ofKind: UICollectionView.elementKindSectionFooter)
+        {
+            footerView.applyHorizontalMargins(from: self.view)
+            (footerView as? InstalledAppsCollectionFooterView)?.applyCenterOffset(from: self.view)
         }
     }
     
@@ -2093,6 +2151,8 @@ extension MyAppsViewController
             
         case .activeApps, .inactiveApps:
             let footerView = collectionView.dequeueReusableSupplementaryView(ofKind: UICollectionView.elementKindSectionFooter, withReuseIdentifier: "InstalledAppsFooter", for: indexPath) as! InstalledAppsCollectionFooterView
+            footerView.applyHorizontalMargins(from: self.view)
+            footerView.applyCenterOffset(from: self.view)
             
             guard let team = self.activeTeam else { return footerView }
             switch team.type
