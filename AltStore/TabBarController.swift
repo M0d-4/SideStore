@@ -48,10 +48,24 @@ final class TabBarController: UITabBarController
     /// with `allowsReordering`. The cost is that the tab bar layout then shows one "SideStore" tab (with a menu)
     /// plus Settings, instead of five tabs. Set to false to go back to five flat tabs.
     private static let usesSidebarTabGroup = true
+    private static let tabGroupCrashedKey = "SideStore.tabGroupCrashed"
+    private static let tabGroupCrashReasonKey = "SideStore.tabGroupCrashReason"
     
     required init?(coder aDecoder: NSCoder)
     {
         super.init(coder: aDecoder)
+        
+        // Trial of UITabGroup: if UIKit throws while building the tabs, record the real reason (iOS redacts it in the
+        // system log) and stay on flat tabs from the next launch on. Only installed when nothing else owns the handler.
+        if UIDevice.current.userInterfaceIdiom == .pad, NSGetUncaughtExceptionHandler() == nil
+        {
+            NSSetUncaughtExceptionHandler { exception in
+                let text = "\(exception.name.rawValue): \(exception.reason ?? "no reason")"
+                UserDefaults.standard.set(text, forKey: "SideStore.tabGroupCrashReason")
+                UserDefaults.standard.set(true, forKey: "SideStore.tabGroupCrashed")
+                UserDefaults.standard.synchronize()
+            }
+        }
         
         NotificationCenter.default.addObserver(self, selector: #selector(TabBarController.importApp(_:)), name: AppDelegate.importAppDeepLinkNotification, object: nil)
         NotificationCenter.default.addObserver(self, selector: #selector(TabBarController.presentSources(_:)), name: AppDelegate.addSourceDeepLinkNotification, object: nil)
@@ -84,6 +98,16 @@ final class TabBarController: UITabBarController
         debugLog("[TabBarController] viewDidAppear() — TabBarController is now visible")
         
         _viewDidAppear = true
+        
+        if let reason = UserDefaults.standard.string(forKey: Self.tabGroupCrashReasonKey), self.presentedViewController == nil
+        {
+            UserDefaults.standard.removeObject(forKey: Self.tabGroupCrashReasonKey)
+            
+            let alert = UIAlertController(title: "Tab group crashed last launch", message: reason, preferredStyle: .alert)
+            alert.addAction(UIAlertAction(title: "Copy", style: .default) { _ in UIPasteboard.general.string = reason })
+            alert.addAction(UIAlertAction(title: "OK", style: .cancel))
+            self.present(alert, animated: true)
+        }
         
         if let (identifier, sender) = self.initialSegue
         {
@@ -170,7 +194,7 @@ private extension TabBarController
         self.mode = .tabSidebar
         self.customizationIdentifier = "SideStore.MainTabs"
         
-        if Self.usesSidebarTabGroup
+        if Self.usesSidebarTabGroup, !UserDefaults.standard.bool(forKey: Self.tabGroupCrashedKey)
         {
             let reorderable = Tab.allCases.filter { $0 != .settings }.map { tabs[$0.rawValue] }
             let group = UITabGroup(title: "SideStore",
