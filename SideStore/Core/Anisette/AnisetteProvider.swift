@@ -11,13 +11,18 @@ import SideSign
 
 enum AnisetteProvider {
     static func fetch(handler: AnisetteServerHandler? = nil) async throws -> ALTAnisetteData {
+        var anisetteData: ALTAnisetteData
         if UserDefaults.standard.useOnDeviceAnisette {
             debugLog("[AnisetteProvider] Fetching anisette via On-Device Anisette (ODA)...")
-            return try await OnDeviceAnisetteManager.shared.fetchAnisetteData()
+            anisetteData = try await OnDeviceAnisetteManager.shared.fetchAnisetteData()
         } else {
             debugLog("[AnisetteProvider] Fetching anisette via remote server...")
-            return try await fetchRemote(handler: handler)
+            anisetteData = try await fetchRemote(handler: handler)
         }
+        
+        // Remote servers dictate their own client info in the response, so normalize what comes back too.
+        anisetteData.clientInfo = AnisetteConfigManager.normalizedClientInfo(anisetteData.clientInfo)
+        return anisetteData
     }
 
     private static func fetchRemote(handler: AnisetteServerHandler? = nil) async throws -> ALTAnisetteData {

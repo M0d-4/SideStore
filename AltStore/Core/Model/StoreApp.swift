@@ -136,6 +136,17 @@ extension StoreApp {
     func reapplyReleaseTrackSelection()
     {
         guard let releases = getReleases(default: stableTrack), !releases.isEmpty else { return }
+        
+        for version in releases
+        {
+            version.appBundleID = self.bundleIdentifier
+            
+            if version.channel == .unknown
+            {
+                _ = version.mutateForData(channel: ReleaseTrackType.stable.description)
+            }
+        }
+        
         try? self.setVersions(releases)
     }
     
@@ -151,7 +162,9 @@ extension StoreApp {
             
             if context.hasChanges { try? context.save() }
             
-            DispatchQueue.main.async {
+            let viewContext = DatabaseManager.shared.viewContext
+            viewContext.perform {
+                viewContext.refreshAllObjects()
                 NotificationCenter.default.post(name: StoreApp.didReapplyReleaseTracksNotification, object: nil)
             }
         }

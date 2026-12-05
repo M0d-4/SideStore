@@ -221,84 +221,118 @@ class MyAppsViewController: UICollectionViewController
         super.viewWillDisappear(animated)
     }
     
-    private func findView(in view: UIView, where predicate: (UIView) -> Bool) -> UIView? {
-        if predicate(view) {
-            return view
-        }
-        for subview in view.subviews {
-            if let found = findView(in: subview, where: predicate) {
-                return found
-            }
-        }
-        return nil
-    }
-
+    private var statusDotIsReady = false
+    
     private func updateStatusDot(isReady: Bool)
     {
         DispatchQueue.main.async { [weak self] in
-            guard let self = self else { return }
+            guard let self else { return }
             
-            guard let navigationBar = self.navigationController?.navigationBar else { return }
+            self.statusDotIsReady = isReady
             
-            guard let largeTitleView = self.findView(in: navigationBar, where: { NSStringFromClass(type(of: $0)).contains("LargeTitle") }) else {
-                return
+            if let navigationBar = self.navigationController?.navigationBar as? NavigationBar
+            {
+                navigationBar.layoutObserver = { [weak self] in self?.layoutStatusDot() }
             }
             
-            let targetColor: UIColor = isReady ? .systemGreen : .systemRed
+            self.layoutStatusDot()
+        }
+    }
+    
+    private func visibleTitleLabel(in navigationBar: UINavigationBar) -> UILabel?
+    {
+        let title = NSLocalizedString("My Apps", comment: "")
+        var best: UILabel?
+        
+        func visit(_ view: UIView)
+        {
+            if let label = view as? UILabel,
+               !label.isHidden, label.alpha > 0.01, label.window != nil,
+               (label.text ?? label.attributedText?.string) == title,
+               label.font.pointSize > (best?.font.pointSize ?? 0)
+            {
+                best = label
+            }
             
-            let updateColorClosure: () -> Void = { [weak self] in
-                guard let self = self, let existingDot = self.statusDotView else { return }
-                
-                if existingDot.backgroundColor != targetColor {
-                    UIView.animate(withDuration: 0.25, delay: 0.0, options: [.beginFromCurrentState, .curveEaseInOut]) {
-                        existingDot.backgroundColor = targetColor
-                        existingDot.transform = CGAffineTransform(scaleX: 1.25, y: 1.25)
-                    } completion: { _ in
-                        UIView.animate(withDuration: 0.15, delay: 0.0, options: .curveEaseInOut) {
-                            existingDot.transform = .identity
-                        }
-                    }
+            view.subviews.forEach(visit)
+        }
+        
+        visit(navigationBar)
+        return best
+    }
+    
+    private func layoutStatusDot()
+    {
+        guard let navigationBar = self.navigationController?.navigationBar else { return }
+        
+        let isTopmost = self.navigationController?.topViewController === self && self.viewIfLoaded?.window != nil
+        guard isTopmost, let label = self.visibleTitleLabel(in: navigationBar) else {
+            self.statusDotView?.alpha = 0
+            return
+        }
+        
+        let dot: UIView
+        if let existing = self.statusDotView
+        {
+            dot = existing
+        }
+        else
+        {
+            dot = UIView(frame: CGRect(x: 0, y: 0, width: 7, height: 7))
+            dot.layer.cornerRadius = 3.5
+            dot.isUserInteractionEnabled = false
+            dot.alpha = 0
+            self.statusDotView = dot
+        }
+        
+        if dot.superview !== navigationBar
+        {
+            navigationBar.addSubview(dot)
+        }
+        else if navigationBar.subviews.last !== dot
+        {
+            navigationBar.bringSubviewToFront(dot)
+        }
+        
+        // Place the dot at the top-right of the title text, whatever the label's alignment.
+        let font: UIFont = label.font
+        let text = label.text ?? label.attributedText?.string ?? ""
+        let textWidth = (text as NSString).size(withAttributes: [.font: font]).width
+        let frame = label.convert(label.bounds, to: navigationBar)
+        
+        let startX: CGFloat
+        switch label.textAlignment
+        {
+        case .center: startX = frame.minX + (frame.width - textWidth) / 2
+        case .right: startX = frame.maxX - textWidth
+        default: startX = frame.minX
+        }
+        
+        let capTop = frame.midY - font.lineHeight / 2 + (font.ascender - font.capHeight)
+        dot.bounds = CGRect(x: 0, y: 0, width: 7, height: 7)
+        dot.center = CGPoint(x: startX + textWidth + 4.5, y: capTop + 2.5)
+        
+        let targetColor: UIColor = self.statusDotIsReady ? .systemGreen : .systemRed
+        
+        if dot.alpha < 0.01
+        {
+            dot.backgroundColor = targetColor
+            dot.transform = CGAffineTransform(scaleX: 0.01, y: 0.01)
+            UIView.animate(withDuration: 0.35, delay: 0.1, usingSpringWithDamping: 0.6, initialSpringVelocity: 0.8, options: [], animations: {
+                dot.transform = .identity
+                dot.alpha = 1.0
+            }, completion: nil)
+        }
+        else if dot.backgroundColor != targetColor
+        {
+            UIView.animate(withDuration: 0.25, delay: 0.0, options: [.beginFromCurrentState, .curveEaseInOut]) {
+                dot.backgroundColor = targetColor
+                dot.transform = CGAffineTransform(scaleX: 1.25, y: 1.25)
+            } completion: { _ in
+                UIView.animate(withDuration: 0.15, delay: 0.0, options: .curveEaseInOut) {
+                    dot.transform = .identity
                 }
             }
-            
-            // If the dot is already created and attached to largeTitleView, just update color O(1)
-            if let existingDot = self.statusDotView, existingDot.superview == largeTitleView {
-                updateColorClosure()
-                return
-            }
-            
-            self.statusDotView?.removeFromSuperview()
-            
-            let titleText = NSLocalizedString("My Apps", comment: "")
-            let font = UIFont.systemFont(ofSize: 34, weight: .bold)
-            let textWidth = titleText.size(withAttributes: [.font: font]).width
-            let leftMargin: CGFloat = 20
-            
-            let dot = UIView()
-            dot.translatesAutoresizingMaskIntoConstraints = false
-            dot.layer.cornerRadius = 3.5
-            dot.transform = CGAffineTransform(scaleX: 0.01, y: 0.01)
-            dot.alpha = 0.0
-            largeTitleView.addSubview(dot)
-            self.statusDotView = dot
-            
-            NSLayoutConstraint.activate([
-                dot.leadingAnchor.constraint(equalTo: largeTitleView.leadingAnchor, constant: leftMargin + textWidth - 2),
-                dot.bottomAnchor.constraint(equalTo: largeTitleView.bottomAnchor, constant: -32),
-                dot.widthAnchor.constraint(equalToConstant: 7),
-                dot.heightAnchor.constraint(equalToConstant: 7)
-            ])
-            
-            let animateEntranceClosure: () -> Void = {
-                dot.backgroundColor = targetColor
-                UIView.animate(withDuration: 0.35, delay: 0.1, usingSpringWithDamping: 0.6, initialSpringVelocity: 0.8, options: [], animations: {
-                    dot.transform = .identity
-                    dot.alpha = 1.0
-                }, completion: nil)
-            }
-            
-            animateEntranceClosure()
-            return
         }
     }
     
