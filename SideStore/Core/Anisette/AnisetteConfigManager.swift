@@ -45,6 +45,15 @@ public struct AnisetteConfig: Codable, Equatable {
 
 public actor AnisetteConfigManager {
     public static let shared = AnisetteConfigManager()
+
+    /// Temporary workaround for GrandSlam answering sign-in with an HTML "503 Service Temporarily Unavailable":
+    /// report the OS as "Mac OS X" instead of "macOS" in the client info. Set to false to send the stock value again.
+    public static let usesLegacyOSName = true
+
+    static func applyLegacyOSName(to clientInfo: String) -> String {
+        guard usesLegacyOSName else { return clientInfo }
+        return clientInfo.replacingOccurrences(of: "<macOS;", with: "<Mac OS X;", options: .caseInsensitive)
+    }
     
     public nonisolated var anisetteIdentifier: String? {
         get { Keychain.shared.identifier }
@@ -130,7 +139,8 @@ public actor AnisetteConfigManager {
             return config
         }()
 
-        let resolvedClientInfo   = (udClientInfo?.isEmpty == false ? udClientInfo : fileConfig?.clientInfo) ?? AppConstants.Anisette.defaultClientInfo
+        let rawClientInfo        = (udClientInfo?.isEmpty == false ? udClientInfo : fileConfig?.clientInfo) ?? AppConstants.Anisette.defaultClientInfo
+        let resolvedClientInfo   = Self.applyLegacyOSName(to: rawClientInfo)
         let resolvedUserAgent    = (udUserAgent?.isEmpty == false ? udUserAgent : fileConfig?.userAgent) ?? AppConstants.Anisette.defaultUserAgent
         let resolvedDeviceID     = (udDeviceID?.isEmpty == false ? udDeviceID : fileConfig?.customDeviceID)
         let resolvedLocalUserID  = (udLocalUserID?.isEmpty == false ? udLocalUserID : fileConfig?.customLocalUserID)

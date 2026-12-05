@@ -236,26 +236,26 @@ final class SettingsViewController: UITableViewController
         self.appliedHorizontalMargins = margins
         guard !isInitialPass else { return }
         
-        // Animate headers and footers along with the rows when the sidebar is shown, hidden or resized.
-        DispatchQueue.main.async {
+        // Runs synchronously on purpose: while the sidebar animates, this joins its animation (duration and curve are inherited),
+        // so header and footer text slides together with the rows. Outside a system animation it falls back to 0.3s.
+        UIView.animate(withDuration: 0.3, delay: 0, options: [.beginFromCurrentState, .allowUserInteraction]) {
             for section in 0 ..< self.tableView.numberOfSections
             {
                 if let header = self.tableView.headerView(forSection: section) as? SettingsHeaderFooterView
                 {
                     self.applyHorizontalMargins(to: header)
+                    header.layoutIfNeeded()
                 }
                 
                 if let footer = self.tableView.footerView(forSection: section) as? SettingsHeaderFooterView
                 {
                     self.applyHorizontalMargins(to: footer)
+                    footer.layoutIfNeeded()
                 }
             }
             
-            UIView.animate(withDuration: 0.3, delay: 0, options: [.beginFromCurrentState, .allowUserInteraction]) {
-                self.tableView.beginUpdates()
-                self.tableView.endUpdates()
-                self.tableView.layoutIfNeeded()
-            }
+            self.tableView.beginUpdates()
+            self.tableView.endUpdates()
         }
     }
     

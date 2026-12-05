@@ -39,6 +39,7 @@ final class TabBarController: UITabBarController
     private var _viewDidAppear = false
     
     private var sourcesViewController: SourcesViewController!
+    private var badgeObservations = [NSKeyValueObservation]()
     
     required init?(coder aDecoder: NSCoder)
     {
@@ -142,7 +143,18 @@ private extension TabBarController
         }
         
         self.mode = .tabSidebar
+        self.customizationIdentifier = "SideStore.MainTabs"
         self.tabs = tabs
+        
+        // The My Apps update badge is set on the navigation controller's tabBarItem, which UITab does not read.
+        // Mirror every item's badge onto its UITab so the sidebar and the floating tab bar show it too.
+        self.badgeObservations = Tab.allCases.map { tab in
+            let tabBarItem = navigationControllers[tab.rawValue].tabBarItem
+            let uiTab = tabs[tab.rawValue]
+            return tabBarItem.observe(\.badgeValue, options: [.initial, .new]) { [weak uiTab] item, _ in
+                DispatchQueue.main.async { uiTab?.badgeValue = item.badgeValue }
+            }
+        }
         self.selectedTab = tabs[Tab.news.rawValue]
         #endif
     }

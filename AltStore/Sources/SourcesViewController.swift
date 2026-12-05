@@ -39,6 +39,8 @@ final class SourcesViewController: UICollectionViewController
     private var placeholderViewButton: UIButton!
     private var placeholderViewCenterYConstraint: NSLayoutConstraint!
     
+    private var appliedHorizontalMargins = [CGFloat]()
+    
     override func viewDidLoad()
     {
         super.viewDidLoad()
@@ -119,6 +121,28 @@ final class SourcesViewController: UICollectionViewController
     override func viewDidLayoutSubviews() 
     {
         super.viewDidLayoutSubviews()
+        
+        // Cells copy the margins when configured, so they kept the sidebar's inset after it was hidden.
+        // Reapply when the margins change; this runs inside the sidebar's animation, so the rows slide with it.
+        let margins = [self.view.layoutMargins.left, self.view.layoutMargins.right]
+        if margins != self.appliedHorizontalMargins
+        {
+            let isInitialPass = self.appliedHorizontalMargins.isEmpty
+            self.appliedHorizontalMargins = margins
+            
+            if !isInitialPass
+            {
+                UIView.animate(withDuration: 0.3, delay: 0, options: [.beginFromCurrentState, .allowUserInteraction]) {
+                    for cell in self.collectionView.visibleCells
+                    {
+                        cell.applyHorizontalMargins(from: self.view)
+                    }
+                    
+                    self.collectionView.collectionViewLayout.invalidateLayout()
+                    self.collectionView.layoutIfNeeded()
+                }
+            }
+        }
         
         // Vertically center placeholder view in gap below first item.
         

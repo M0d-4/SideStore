@@ -195,13 +195,12 @@ class MyAppsViewController: UICollectionViewController
         self.appliedHorizontalMargins = margins
         guard !isInitialPass else { return }
         
+        // Synchronous so it joins the sidebar's own animation instead of starting after it.
         self.cachedUpdateSizes.removeAll()
-        DispatchQueue.main.async {
-            UIView.animate(withDuration: 0.3, delay: 0, options: [.beginFromCurrentState, .allowUserInteraction]) {
-                self.refreshHorizontalMargins()
-                self.collectionView.collectionViewLayout.invalidateLayout()
-                self.collectionView.layoutIfNeeded()
-            }
+        UIView.animate(withDuration: 0.3, delay: 0, options: [.beginFromCurrentState, .allowUserInteraction]) {
+            self.refreshHorizontalMargins()
+            self.collectionView.collectionViewLayout.invalidateLayout()
+            self.collectionView.layoutIfNeeded()
         }
     }
 

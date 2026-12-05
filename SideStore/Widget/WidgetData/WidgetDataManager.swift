@@ -85,6 +85,16 @@ public final class WidgetDataManager: @unchecked Sendable {
         #endif
     }
 
+    /// True when the cached PNG for `bundleIdentifier` is missing or differs from `iconImage`.
+    public func isCachedIconStale(_ iconImage: UIImage, for bundleIdentifier: String) -> Bool {
+        guard let iconDir = iconDirectoryURL,
+              let resized = iconImage.resizing(toFill: CGSize(width: 180, height: 180)),
+              let pngData = resized.pngData() else { return false }
+        let fileURL = iconDir.appendingPathComponent("\(bundleIdentifier).png")
+        guard let existing = try? Data(contentsOf: fileURL) else { return true }
+        return existing != pngData
+    }
+
     public func cacheIcon(_ iconImage: UIImage, for bundleIdentifier: String) {
         guard let iconDir = iconDirectoryURL else { return }
         if !FileManager.default.fileExists(atPath: iconDir.path) {
