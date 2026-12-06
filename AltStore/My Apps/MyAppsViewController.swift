@@ -157,7 +157,16 @@ class MyAppsViewController: UICollectionViewController
         }
         
         Task { @MainActor [weak self] in
-            self?.activeTeam = try? await AuthManager.shared.getAuthenticatedTeam()
+            guard let self else { return }
+            let team = try? await AuthManager.shared.getAuthenticatedTeam()
+            
+            // The footer's size depends on the team. If the team arrives after the first layout (and viewIsAppearing
+            // then finds nothing to change), the "View App IDs" footer stays zero-sized, so reload here too.
+            if self.activeTeam != team
+            {
+                self.activeTeam = team
+                self.collectionView.reloadData()
+            }
         }
     }
     
@@ -208,7 +217,7 @@ class MyAppsViewController: UICollectionViewController
             self.collectionView.collectionViewLayout.invalidateLayout()
             self.collectionView.layoutIfNeeded()
         }
-        snapshot.animateToCurrent()
+        snapshot.animateToCurrent(label: "My Apps")
     }
     
     override func viewSafeAreaInsetsDidChange()
@@ -216,6 +225,7 @@ class MyAppsViewController: UICollectionViewController
         super.viewSafeAreaInsetsDidChange()
         
         // Called before the layout pass that moves everything, so this is the last chance to record the old positions.
+        debugLog("[SidebarAnimation] My Apps: safe area changed, left inset \(self.view.safeAreaInsets.left)")
         guard self.viewIfLoaded?.window != nil, !self.appliedHorizontalMargins.isEmpty else { return }
         self.pendingPositionSnapshot = ViewPositionSnapshot(roots: self.collectionView.visibleLayoutRoots)
     }

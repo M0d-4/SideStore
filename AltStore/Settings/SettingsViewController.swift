@@ -259,13 +259,14 @@ final class SettingsViewController: UITableViewController
             
             self.tableView.layoutIfNeeded()
         }
-        snapshot.animateToCurrent()
+        snapshot.animateToCurrent(label: "Settings")
     }
     
     override func viewSafeAreaInsetsDidChange()
     {
         super.viewSafeAreaInsetsDidChange()
         
+        debugLog("[SidebarAnimation] Settings: safe area changed, left inset \(self.view.safeAreaInsets.left)")
         guard self.viewIfLoaded?.window != nil, !self.appliedHorizontalMargins.isEmpty else { return }
         self.pendingPositionSnapshot = ViewPositionSnapshot(roots: self.tableView.visibleLayoutRoots)
     }

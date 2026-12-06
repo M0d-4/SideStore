@@ -173,13 +173,14 @@ class NewsViewController: UICollectionViewController
             self.collectionView.collectionViewLayout.invalidateLayout()
             self.collectionView.layoutIfNeeded()
         }
-        snapshot.animateToCurrent()
+        snapshot.animateToCurrent(label: "News")
     }
     
     override func viewSafeAreaInsetsDidChange()
     {
         super.viewSafeAreaInsetsDidChange()
         
+        debugLog("[SidebarAnimation] News: safe area changed, left inset \(self.view.safeAreaInsets.left)")
         guard self.viewIfLoaded?.window != nil, !self.appliedHorizontalMargins.isEmpty else { return }
         self.pendingPositionSnapshot = ViewPositionSnapshot(roots: self.collectionView.visibleLayoutRoots)
     }

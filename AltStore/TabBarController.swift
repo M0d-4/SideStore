@@ -42,6 +42,7 @@ final class TabBarController: UITabBarController
     private var badgeObservations = [NSKeyValueObservation]()
     private var sidebarTabsByIdentifier = [String: AnyObject]()
     private var rootNavigationControllers = [UINavigationController]()
+    private var lastSidebarShowing: Bool?
     private var originalTitleModes = [ObjectIdentifier: UINavigationItem.LargeTitleDisplayMode]()
     
     /// Experimental: the system only lets users drag-reorder sidebar rows that live inside a `UITabGroup`
@@ -239,6 +240,18 @@ private extension TabBarController
         
         let sidebarShowing = (self.selectedViewController?.viewIfLoaded?.safeAreaInsets.left ?? 0) > 50
         
+        // Changing the title mode during the tab bar's own layout makes the floating tab bar's selector jump.
+        // Apply only on a real change, and on the next run loop turn instead of inside this layout pass.
+        guard sidebarShowing != self.lastSidebarShowing else { return }
+        self.lastSidebarShowing = sidebarShowing
+        
+        DispatchQueue.main.async { [weak self] in
+            self?.applyTitleModes(sidebarShowing: sidebarShowing)
+        }
+    }
+    
+    func applyTitleModes(sidebarShowing: Bool)
+    {
         for navigationController in self.rootNavigationControllers
         {
             guard let root = navigationController.viewControllers.first else { continue }

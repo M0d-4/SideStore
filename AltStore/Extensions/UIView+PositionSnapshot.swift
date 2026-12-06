@@ -28,7 +28,7 @@ struct ViewPositionSnapshot
         }
     }
     
-    func animateToCurrent(duration: TimeInterval = 0.35)
+    func animateToCurrent(label: String, duration: TimeInterval = 0.35)
     {
         var moved = [(view: UIView, final: CGAffineTransform)]()
         
@@ -43,6 +43,8 @@ struct ViewPositionSnapshot
             moved.append((view, final))
         }
         
+        let maxDx = moved.map { abs($0.view.transform.tx) }.max() ?? 0
+        debugLog("[SidebarAnimation] \(label): tracked \(self.entries.count) views, \(moved.count) moved, largest slide \(Int(maxDx)) pt")
         guard !moved.isEmpty else { return }
         
         UIView.animate(withDuration: duration, delay: 0, options: [.curveEaseInOut, .allowUserInteraction, .beginFromCurrentState]) {
