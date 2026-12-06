@@ -30,12 +30,31 @@ struct ViewPositionSnapshot
     
     func animateToCurrent(label: String, duration: TimeInterval = 0.35)
     {
-        var moved = [(view: UIView, final: CGAffineTransform)]()
+        var deltas = [(view: UIView, dx: CGFloat, dy: CGFloat)]()
         
         for (view, oldCenter) in self.entries where view.window != nil
         {
-            let dx = oldCenter.x - view.center.x
-            let dy = oldCenter.y - view.center.y
+            deltas.append((view, oldCenter.x - view.center.x, oldCenter.y - view.center.y))
+        }
+        
+        var inherited = [ObjectIdentifier: (dx: CGFloat, dy: CGFloat)]()
+        for entry in deltas where entry.view is UICollectionReusableView
+        {
+            for subview in entry.view.subviews
+            {
+                inherited[ObjectIdentifier(subview)] = (entry.dx, entry.dy)
+            }
+        }
+        
+        var moved = [(view: UIView, final: CGAffineTransform)]()
+        
+        for (view, ownDx, ownDy) in deltas
+        {
+            if view is UICollectionReusableView { continue }
+            
+            let extra = inherited[ObjectIdentifier(view)] ?? (0, 0)
+            let dx = ownDx + extra.dx
+            let dy = ownDy + extra.dy
             guard abs(dx) > 0.5 || abs(dy) > 0.5, abs(dx) < 4000, abs(dy) < 4000 else { continue }
             
             let final = view.transform
