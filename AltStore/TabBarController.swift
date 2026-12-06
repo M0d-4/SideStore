@@ -268,7 +268,7 @@ private extension TabBarController
         
         let wantsSidebar = Self.savedSidebarVisible
         
-        if !self.launchCoverActive, !self.persistsSidebarState, self.sidebar.isHidden == wantsSidebar
+        if !self.launchCoverActive, !self.persistsSidebarState, wantsSidebar
         {
             self.launchCoverActive = true
             self.view.alpha = 0
@@ -289,6 +289,7 @@ private extension TabBarController
     
     func endLaunchCover()
     {
+        ViewPositionSnapshot.isSuspended = false
         if self.launchCoverActive
         {
             self.launchCoverActive = false
@@ -322,6 +323,12 @@ private extension TabBarController
         
         navigationController.view.addSubview(sentinel)
         self.sentinels[key] = sentinel
+        
+        DispatchQueue.main.async { [weak sentinel] in
+            guard let sentinel else { return }
+            sentinel.layoutIfNeeded()
+            sentinel.onChange?(sentinel.safeAreaInsets.left)
+        }
     }
     
     func sidebarInsetChanged(_ inset: CGFloat)
@@ -335,8 +342,10 @@ private extension TabBarController
             UserDefaults.standard.set(sidebarShowing, forKey: Self.sidebarVisibleKey)
         }
         
-        DispatchQueue.main.async { [weak self] in
-            self?.applyTitleModes(sidebarShowing: sidebarShowing)
+        let delay: TimeInterval = self.persistsSidebarState ? 0.45 : 0
+        DispatchQueue.main.asyncAfter(deadline: .now() + delay) { [weak self] in
+            guard let self, self.lastSidebarShowing == sidebarShowing else { return }
+            self.applyTitleModes(sidebarShowing: sidebarShowing)
         }
     }
     
@@ -356,6 +365,15 @@ private extension TabBarController
             if root.navigationItem.largeTitleDisplayMode != desired
             {
                 root.navigationItem.largeTitleDisplayMode = desired
+            }
+        }
+        
+        if let visible = self.selectedViewController as? UINavigationController
+        {
+            UIView.animate(withDuration: 0.25) {
+                visible.navigationBar.setNeedsLayout()
+                visible.navigationBar.layoutIfNeeded()
+                visible.view.layoutIfNeeded()
             }
         }
     }

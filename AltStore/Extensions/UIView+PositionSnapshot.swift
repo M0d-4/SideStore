@@ -16,6 +16,8 @@ struct ViewPositionSnapshot
         let transform: CATransform3D
     }
     
+    static var isSuspended = true
+    
     private var entries = [Entry]()
     
     init(roots: [UIView])
@@ -38,6 +40,12 @@ struct ViewPositionSnapshot
     
     func animateToCurrent(label: String, duration: TimeInterval = 0.4)
     {
+        guard !Self.isSuspended else
+        {
+            debugLog("[SidebarAnimation] \(label): skipped (launch restore)")
+            return
+        }
+        
         let timing = CAMediaTimingFunction(name: .easeInEaseOut)
         var animated = 0
         var largest: CGFloat = 0
