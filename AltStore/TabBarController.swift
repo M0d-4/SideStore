@@ -43,7 +43,7 @@ final class TabBarController: UITabBarController
     private var sidebarTabsByIdentifier = [String: AnyObject]()
     private var rootNavigationControllers = [UINavigationController]()
     private var lastSidebarShowing: Bool?
-    private var didShowSidebarOnLaunch = false
+    private var sidebarOpenedAtLaunch = false
     private var originalTitleModes = [ObjectIdentifier: UINavigationItem.LargeTitleDisplayMode]()
     
     /// Experimental: the system only lets users drag-reorder sidebar rows that live inside a `UITabGroup`
@@ -53,7 +53,7 @@ final class TabBarController: UITabBarController
     private static let usesUITabs = true
     
     /// Bisecting the floating tab bar's selector glitch: set to false to stop touching the title modes entirely.
-    private static let centersTitlesInSidebar = false
+    private static let centersTitlesInSidebar = true
     private static let tabGroupCrashedKey = "SideStore.tabGroupCrashed"
     private static let tabGroupAttemptKey = "SideStore.tabGroupAttemptInProgress"
     private static let tabGroupNoticeKey = "SideStore.tabGroupNoticePending"
@@ -79,6 +79,12 @@ final class TabBarController: UITabBarController
         self.sourcesViewController = sourcesNavigationController.viewControllers.first as? SourcesViewController
         
         self.configureSidebarIfNeeded()
+    }
+    
+    override func viewWillAppear(_ animated: Bool)
+    {
+        super.viewWillAppear(animated)
+        self.showSidebarOnLaunchIfPossible()
     }
     
     override func viewDidLayoutSubviews()
@@ -236,20 +242,24 @@ private extension TabBarController
             }
         }
         self.selectedTab = tabs[Tab.news.rawValue]
+        self.showSidebarOnLaunchIfPossible()
         #endif
     }
     
-    /// Launch with the sidebar open instead of the floating tab bar (`UITabBarController.Sidebar.isHidden`).
-    /// Only done once per launch, so it never fights a toggle the user makes afterwards.
     func showSidebarOnLaunchIfPossible()
     {
         #if os(iOS)
-        guard !self.didShowSidebarOnLaunch, #available(iOS 18.0, *), self.sidebarTabsActive,
-              self.traitCollection.horizontalSizeClass == .regular
-        else { return }
+        guard !self.sidebarOpenedAtLaunch, #available(iOS 18.0, *), self.sidebarTabsActive else { return }
         
-        self.didShowSidebarOnLaunch = true
-        self.sidebar.isHidden = false
+        UIView.performWithoutAnimation {
+            self.sidebar.isHidden = false
+            self.view.layoutIfNeeded()
+        }
+        
+        if !self.sidebar.isHidden
+        {
+            self.sidebarOpenedAtLaunch = true
+        }
         #endif
     }
     
