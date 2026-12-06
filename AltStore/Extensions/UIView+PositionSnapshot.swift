@@ -48,18 +48,22 @@ struct ViewPositionSnapshot
         
         var moved = [(view: UIView, final: CGAffineTransform)]()
         
-        for (view, ownDx, ownDy) in deltas
-        {
-            if view is UICollectionReusableView { continue }
-            
-            let extra = inherited[ObjectIdentifier(view)] ?? (0, 0)
-            let dx = ownDx + extra.dx
-            let dy = ownDy + extra.dy
-            guard abs(dx) > 0.5 || abs(dy) > 0.5, abs(dx) < 4000, abs(dy) < 4000 else { continue }
-            
-            let final = view.transform
-            view.transform = final.concatenating(CGAffineTransform(translationX: dx, y: dy))
-            moved.append((view, final))
+        // This runs while UIKit is animating the sidebar, so a plain assignment here would itself be animated by
+        // that outer animation and fight the slide below. Place the starting offsets without any animation.
+        UIView.performWithoutAnimation {
+            for (view, ownDx, ownDy) in deltas
+            {
+                if view is UICollectionReusableView { continue }
+                
+                let extra = inherited[ObjectIdentifier(view)] ?? (0, 0)
+                let dx = ownDx + extra.dx
+                let dy = ownDy + extra.dy
+                guard abs(dx) > 0.5 || abs(dy) > 0.5, abs(dx) < 4000, abs(dy) < 4000 else { continue }
+                
+                let final = view.transform
+                view.transform = final.concatenating(CGAffineTransform(translationX: dx, y: dy))
+                moved.append((view, final))
+            }
         }
         
         let maxDx = moved.map { abs($0.view.transform.tx) }.max() ?? 0

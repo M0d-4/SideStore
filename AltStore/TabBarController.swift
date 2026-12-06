@@ -43,12 +43,15 @@ final class TabBarController: UITabBarController
     private var sidebarTabsByIdentifier = [String: AnyObject]()
     private var rootNavigationControllers = [UINavigationController]()
     private var lastSidebarShowing: Bool?
+    private var didShowSidebarOnLaunch = false
     private var originalTitleModes = [ObjectIdentifier: UINavigationItem.LargeTitleDisplayMode]()
     
     /// Experimental: the system only lets users drag-reorder sidebar rows that live inside a `UITabGroup`
     /// with `allowsReordering`. The cost is that the tab bar layout then shows one "SideStore" tab (with a menu)
     /// plus Settings, instead of five tabs. Set to false to go back to five flat tabs.
     private static let usesSidebarTabGroup = true
+    /// Bisecting the floating tab bar's selector glitch: set to false to stop touching the title modes entirely.
+    private static let centersTitlesInSidebar = false
     private static let tabGroupCrashedKey = "SideStore.tabGroupCrashed"
     private static let tabGroupAttemptKey = "SideStore.tabGroupAttemptInProgress"
     private static let tabGroupNoticeKey = "SideStore.tabGroupNoticePending"
@@ -88,6 +91,8 @@ final class TabBarController: UITabBarController
         debugLog("[TabBarController] viewDidAppear() — TabBarController is now visible")
         
         _viewDidAppear = true
+        
+        self.showSidebarOnLaunchIfPossible()
         
         if UserDefaults.standard.bool(forKey: Self.tabGroupNoticeKey), self.presentedViewController == nil
         {
@@ -232,11 +237,25 @@ private extension TabBarController
         #endif
     }
     
+    /// Launch with the sidebar open instead of the floating tab bar (`UITabBarController.Sidebar.isHidden`).
+    /// Only done once per launch, so it never fights a toggle the user makes afterwards.
+    func showSidebarOnLaunchIfPossible()
+    {
+        #if os(iOS)
+        guard !self.didShowSidebarOnLaunch, #available(iOS 18.0, *), self.sidebarTabsActive,
+              self.traitCollection.horizontalSizeClass == .regular
+        else { return }
+        
+        self.didShowSidebarOnLaunch = true
+        self.sidebar.isHidden = false
+        #endif
+    }
+    
     /// Large titles hang at the leading edge, which in the sidebar layout is far from the visible area's center.
     /// Use inline (centered) titles while the sidebar is showing and restore each screen's own mode otherwise.
     func updateTitleCentering()
     {
-        guard UIDevice.current.userInterfaceIdiom == .pad, !self.rootNavigationControllers.isEmpty else { return }
+        guard Self.centersTitlesInSidebar, UIDevice.current.userInterfaceIdiom == .pad, !self.rootNavigationControllers.isEmpty else { return }
         
         let sidebarShowing = (self.selectedViewController?.viewIfLoaded?.safeAreaInsets.left ?? 0) > 50
         
