@@ -8,7 +8,14 @@
 @MainActor
 struct ViewPositionSnapshot
 {
-    private var entries = [(view: UIView, center: CGPoint)]()
+    private struct Entry
+    {
+        let view: UIView
+        let position: CGPoint
+        let bounds: CGRect
+    }
+    
+    private var entries = [Entry]()
     
     init(roots: [UIView])
     {
@@ -20,7 +27,7 @@ struct ViewPositionSnapshot
     
     private mutating func collect(_ view: UIView)
     {
-        self.entries.append((view, view.center))
+        self.entries.append(Entry(view: view, position: view.layer.position, bounds: view.layer.bounds))
         
         for subview in view.subviews
         {
@@ -28,54 +35,62 @@ struct ViewPositionSnapshot
         }
     }
     
-    func animateToCurrent(label: String, duration: TimeInterval = 0.35)
+    func animateToCurrent(label: String, duration: TimeInterval = 0.4)
     {
-        var deltas = [(view: UIView, dx: CGFloat, dy: CGFloat)]()
+        let timing = CAMediaTimingFunction(name: .easeInEaseOut)
+        var animated = 0
+        var largest: CGFloat = 0
         
-        for (view, oldCenter) in self.entries where view.window != nil
+        CATransaction.begin()
+        CATransaction.setDisableActions(true)
+        
+        for entry in self.entries where entry.view.window != nil
         {
-            deltas.append((view, oldCenter.x - view.center.x, oldCenter.y - view.center.y))
-        }
-        
-        var inherited = [ObjectIdentifier: (dx: CGFloat, dy: CGFloat)]()
-        for entry in deltas where entry.view is UICollectionReusableView
-        {
-            for subview in entry.view.subviews
+            let layer = entry.view.layer
+            let newPosition = layer.position
+            let newBounds = layer.bounds
+            
+            let dx = entry.position.x - newPosition.x
+            let dy = entry.position.y - newPosition.y
+            let moved = abs(dx) > 0.5 || abs(dy) > 0.5
+            let resized = abs(entry.bounds.width - newBounds.width) > 0.5 || abs(entry.bounds.height - newBounds.height) > 0.5
+            guard (moved || resized), abs(dx) < 4000, abs(dy) < 4000 else { continue }
+            
+            // Drop animations UIKit already attached for this change (the sidebar's own timing), so only ours plays.
+            layer.removeAnimation(forKey: "position")
+            layer.removeAnimation(forKey: "bounds")
+            layer.removeAnimation(forKey: "bounds.size")
+            
+            if moved
             {
-                inherited[ObjectIdentifier(subview)] = (entry.dx, entry.dy)
+                let animation = CABasicAnimation(keyPath: "position")
+                animation.fromValue = NSValue(cgPoint: entry.position)
+                animation.toValue = NSValue(cgPoint: newPosition)
+                animation.duration = duration
+                animation.timingFunction = timing
+                layer.add(animation, forKey: "sidebarGlide.position")
             }
-        }
-        
-        var moved = [(view: UIView, final: CGAffineTransform)]()
-        
-        // This runs while UIKit is animating the sidebar, so a plain assignment here would itself be animated by
-        // that outer animation and fight the slide below. Place the starting offsets without any animation.
-        UIView.performWithoutAnimation {
-            for (view, ownDx, ownDy) in deltas
+            
+            // Text and images are drawn once at their final size; stretching them mid-glide looks wrong, so only
+            // containers (cells, cards, backgrounds) animate their size.
+            let isLeafContent = entry.view is UILabel || entry.view is UIImageView || entry.view is UIButton
+            if resized, !isLeafContent
             {
-                if view is UICollectionReusableView { continue }
-                
-                let extra = inherited[ObjectIdentifier(view)] ?? (0, 0)
-                let dx = ownDx + extra.dx
-                let dy = ownDy + extra.dy
-                guard abs(dx) > 0.5 || abs(dy) > 0.5, abs(dx) < 4000, abs(dy) < 4000 else { continue }
-                
-                let final = view.transform
-                view.transform = final.concatenating(CGAffineTransform(translationX: dx, y: dy))
-                moved.append((view, final))
+                let animation = CABasicAnimation(keyPath: "bounds")
+                animation.fromValue = NSValue(cgRect: entry.bounds)
+                animation.toValue = NSValue(cgRect: newBounds)
+                animation.duration = duration
+                animation.timingFunction = timing
+                layer.add(animation, forKey: "sidebarGlide.bounds")
             }
+            
+            animated += 1
+            largest = max(largest, abs(dx))
         }
         
-        let maxDx = moved.map { abs($0.view.transform.tx) }.max() ?? 0
-        debugLog("[SidebarAnimation] \(label): tracked \(self.entries.count) views, \(moved.count) moved, largest slide \(Int(maxDx)) pt")
-        guard !moved.isEmpty else { return }
+        CATransaction.commit()
         
-        UIView.animate(withDuration: duration, delay: 0, options: [.curveEaseInOut, .allowUserInteraction, .beginFromCurrentState]) {
-            for (view, final) in moved
-            {
-                view.transform = final
-            }
-        }
+        debugLog("[SidebarAnimation] \(label): tracked \(self.entries.count) views, \(animated) animated, largest slide \(Int(largest)) pt")
     }
 }
 

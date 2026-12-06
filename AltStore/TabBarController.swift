@@ -50,6 +50,8 @@ final class TabBarController: UITabBarController
     /// with `allowsReordering`. The cost is that the tab bar layout then shows one "SideStore" tab (with a menu)
     /// plus Settings, instead of five tabs. Set to false to go back to five flat tabs.
     private static let usesSidebarTabGroup = true
+    private static let usesUITabs = true
+    
     /// Bisecting the floating tab bar's selector glitch: set to false to stop touching the title modes entirely.
     private static let centersTitlesInSidebar = false
     private static let tabGroupCrashedKey = "SideStore.tabGroupCrashed"
@@ -163,7 +165,7 @@ private extension TabBarController
     func configureSidebarIfNeeded()
     {
         #if os(iOS)
-        guard #available(iOS 18.0, *), UIDevice.current.userInterfaceIdiom == .pad,
+        guard Self.usesUITabs, #available(iOS 18.0, *), UIDevice.current.userInterfaceIdiom == .pad,
               let navigationControllers = self.viewControllers, navigationControllers.count == Tab.allCases.count
         else { return }
         
@@ -326,7 +328,7 @@ private extension TabBarController
         #if os(iOS)
         if #available(iOS 18.0, *)
         {
-            return UIDevice.current.userInterfaceIdiom == .pad && !self.tabs.isEmpty
+            return Self.usesUITabs && UIDevice.current.userInterfaceIdiom == .pad && !self.tabs.isEmpty
         }
         #endif
         return false
