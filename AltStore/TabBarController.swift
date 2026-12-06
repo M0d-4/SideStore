@@ -44,6 +44,9 @@ final class TabBarController: UITabBarController
     private var rootNavigationControllers = [UINavigationController]()
     private var lastSidebarShowing: Bool?
     private var sidebarOpenedAtLaunch = false
+    private var sentinels = [ObjectIdentifier: SafeAreaSentinelView]()
+    private var launchCoverActive = false
+    private var persistsSidebarState = false
     private var originalTitleModes = [ObjectIdentifier: UINavigationItem.LargeTitleDisplayMode]()
     
     /// Experimental: the system only lets users drag-reorder sidebar rows that live inside a `UITabGroup`
@@ -57,6 +60,13 @@ final class TabBarController: UITabBarController
     private static let tabGroupCrashedKey = "SideStore.tabGroupCrashed"
     private static let tabGroupAttemptKey = "SideStore.tabGroupAttemptInProgress"
     private static let tabGroupNoticeKey = "SideStore.tabGroupNoticePending"
+    private static let sidebarVisibleKey = "SideStore.sidebarVisible"
+    
+    private static var savedSidebarVisible: Bool
+    {
+        let defaults = UserDefaults.standard
+        return defaults.object(forKey: sidebarVisibleKey) == nil ? true : defaults.bool(forKey: sidebarVisibleKey)
+    }
     
     required init?(coder aDecoder: NSCoder)
     {
@@ -90,7 +100,7 @@ final class TabBarController: UITabBarController
     override func viewDidLayoutSubviews()
     {
         super.viewDidLayoutSubviews()
-        self.updateTitleCentering()
+        self.installSentinelIfNeeded()
     }
     
     override func viewDidAppear(_ animated: Bool)
@@ -101,6 +111,11 @@ final class TabBarController: UITabBarController
         _viewDidAppear = true
         
         self.showSidebarOnLaunchIfPossible()
+        self.installSentinelIfNeeded()
+        
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.25) { [weak self] in
+            self?.endLaunchCover()
+        }
         
         if UserDefaults.standard.bool(forKey: Self.tabGroupNoticeKey), self.presentedViewController == nil
         {
@@ -251,30 +266,74 @@ private extension TabBarController
         #if os(iOS)
         guard !self.sidebarOpenedAtLaunch, #available(iOS 18.0, *), self.sidebarTabsActive else { return }
         
+        let wantsSidebar = Self.savedSidebarVisible
+        
+        if !self.launchCoverActive, !self.persistsSidebarState, self.sidebar.isHidden == wantsSidebar
+        {
+            self.launchCoverActive = true
+            self.view.alpha = 0
+            DispatchQueue.main.asyncAfter(deadline: .now() + 0.8) { [weak self] in self?.endLaunchCover() }
+        }
+        
         UIView.performWithoutAnimation {
-            self.sidebar.isHidden = false
+            self.sidebar.isHidden = !wantsSidebar
             self.view.layoutIfNeeded()
         }
         
-        if !self.sidebar.isHidden
+        if self.sidebar.isHidden == !wantsSidebar
         {
             self.sidebarOpenedAtLaunch = true
         }
         #endif
     }
     
-    /// Large titles hang at the leading edge, which in the sidebar layout is far from the visible area's center.
-    /// Use inline (centered) titles while the sidebar is showing and restore each screen's own mode otherwise.
-    func updateTitleCentering()
+    func endLaunchCover()
+    {
+        if self.launchCoverActive
+        {
+            self.launchCoverActive = false
+            UIView.animate(withDuration: 0.15) { self.view.alpha = 1 }
+        }
+        else if self.view.alpha < 1
+        {
+            self.view.alpha = 1
+        }
+        
+        self.persistsSidebarState = true
+    }
+    
+    func installSentinelIfNeeded()
     {
         guard Self.centersTitlesInSidebar, UIDevice.current.userInterfaceIdiom == .pad, !self.rootNavigationControllers.isEmpty else { return }
+        guard let navigationController = self.selectedViewController as? UINavigationController, navigationController.isViewLoaded else { return }
         
-        let sidebarShowing = (self.selectedViewController?.viewIfLoaded?.safeAreaInsets.left ?? 0) > 50
+        let key = ObjectIdentifier(navigationController)
+        if let existing = self.sentinels[key], existing.superview === navigationController.view { return }
         
-        // Changing the title mode during the tab bar's own layout makes the floating tab bar's selector jump.
-        // Apply only on a real change, and on the next run loop turn instead of inside this layout pass.
+        let sentinel = SafeAreaSentinelView(frame: CGRect(x: 0, y: 0, width: 1, height: navigationController.view.bounds.height))
+        sentinel.autoresizingMask = [.flexibleHeight]
+        sentinel.isUserInteractionEnabled = false
+        sentinel.isHidden = false
+        sentinel.alpha = 0.001
+        sentinel.onChange = { [weak self, weak navigationController] inset in
+            guard let self, let navigationController, navigationController === self.selectedViewController else { return }
+            self.sidebarInsetChanged(inset)
+        }
+        
+        navigationController.view.addSubview(sentinel)
+        self.sentinels[key] = sentinel
+    }
+    
+    func sidebarInsetChanged(_ inset: CGFloat)
+    {
+        let sidebarShowing = inset > 50
         guard sidebarShowing != self.lastSidebarShowing else { return }
         self.lastSidebarShowing = sidebarShowing
+        
+        if self.persistsSidebarState
+        {
+            UserDefaults.standard.set(sidebarShowing, forKey: Self.sidebarVisibleKey)
+        }
         
         DispatchQueue.main.async { [weak self] in
             self?.applyTitleModes(sidebarShowing: sidebarShowing)
@@ -342,5 +401,16 @@ private extension TabBarController
         }
         #endif
         return false
+    }
+}
+
+private final class SafeAreaSentinelView: UIView
+{
+    var onChange: ((CGFloat) -> Void)?
+    
+    override func safeAreaInsetsDidChange()
+    {
+        super.safeAreaInsetsDidChange()
+        self.onChange?(self.safeAreaInsets.left)
     }
 }

@@ -13,6 +13,7 @@ struct ViewPositionSnapshot
         let view: UIView
         let position: CGPoint
         let bounds: CGRect
+        let transform: CATransform3D
     }
     
     private var entries = [Entry]()
@@ -27,7 +28,7 @@ struct ViewPositionSnapshot
     
     private mutating func collect(_ view: UIView)
     {
-        self.entries.append(Entry(view: view, position: view.layer.position, bounds: view.layer.bounds))
+        self.entries.append(Entry(view: view, position: view.layer.position, bounds: view.layer.bounds, transform: view.layer.transform))
         
         for subview in view.subviews
         {
@@ -54,7 +55,9 @@ struct ViewPositionSnapshot
             let dy = entry.position.y - newPosition.y
             let moved = abs(dx) > 0.5 || abs(dy) > 0.5
             let resized = abs(entry.bounds.width - newBounds.width) > 0.5 || abs(entry.bounds.height - newBounds.height) > 0.5
-            guard (moved || resized), abs(dx) < 4000, abs(dy) < 4000 else { continue }
+            let newTransform = layer.transform
+            let transformed = abs(entry.transform.m41 - newTransform.m41) > 0.5 || abs(entry.transform.m42 - newTransform.m42) > 0.5
+            guard (moved || resized || transformed), abs(dx) < 4000, abs(dy) < 4000 else { continue }
             
             // Drop animations UIKit already attached for this change (the sidebar's own timing), so only ours plays.
             layer.removeAnimation(forKey: "position")
@@ -71,6 +74,18 @@ struct ViewPositionSnapshot
                 layer.add(animation, forKey: "sidebarGlide.position")
             }
             
+            if transformed
+            {
+                layer.removeAnimation(forKey: "transform")
+                
+                let animation = CABasicAnimation(keyPath: "transform")
+                animation.fromValue = NSValue(caTransform3D: entry.transform)
+                animation.toValue = NSValue(caTransform3D: newTransform)
+                animation.duration = duration
+                animation.timingFunction = timing
+                layer.add(animation, forKey: "sidebarGlide.transform")
+            }
+            
             // Text and images are drawn once at their final size; stretching them mid-glide looks wrong, so only
             // containers (cells, cards, backgrounds) animate their size.
             let isLeafContent = entry.view is UILabel || entry.view is UIImageView || entry.view is UIButton
@@ -85,7 +100,7 @@ struct ViewPositionSnapshot
             }
             
             animated += 1
-            largest = max(largest, abs(dx))
+            largest = max(largest, abs(dx), abs(entry.transform.m41 - newTransform.m41))
         }
         
         CATransaction.commit()
