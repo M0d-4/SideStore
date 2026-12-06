@@ -49,23 +49,12 @@ final class TabBarController: UITabBarController
     /// plus Settings, instead of five tabs. Set to false to go back to five flat tabs.
     private static let usesSidebarTabGroup = true
     private static let tabGroupCrashedKey = "SideStore.tabGroupCrashed"
-    private static let tabGroupCrashReasonKey = "SideStore.tabGroupCrashReason"
+    private static let tabGroupAttemptKey = "SideStore.tabGroupAttemptInProgress"
+    private static let tabGroupNoticeKey = "SideStore.tabGroupNoticePending"
     
     required init?(coder aDecoder: NSCoder)
     {
         super.init(coder: aDecoder)
-        
-        // Trial of UITabGroup: if UIKit throws while building the tabs, record the real reason (iOS redacts it in the
-        // system log) and stay on flat tabs from the next launch on. Only installed when nothing else owns the handler.
-        if UIDevice.current.userInterfaceIdiom == .pad, NSGetUncaughtExceptionHandler() == nil
-        {
-            NSSetUncaughtExceptionHandler { exception in
-                let text = "\(exception.name.rawValue): \(exception.reason ?? "no reason")"
-                UserDefaults.standard.set(text, forKey: "SideStore.tabGroupCrashReason")
-                UserDefaults.standard.set(true, forKey: "SideStore.tabGroupCrashed")
-                UserDefaults.standard.synchronize()
-            }
-        }
         
         NotificationCenter.default.addObserver(self, selector: #selector(TabBarController.importApp(_:)), name: AppDelegate.importAppDeepLinkNotification, object: nil)
         NotificationCenter.default.addObserver(self, selector: #selector(TabBarController.presentSources(_:)), name: AppDelegate.addSourceDeepLinkNotification, object: nil)
@@ -99,12 +88,13 @@ final class TabBarController: UITabBarController
         
         _viewDidAppear = true
         
-        if let reason = UserDefaults.standard.string(forKey: Self.tabGroupCrashReasonKey), self.presentedViewController == nil
+        if UserDefaults.standard.bool(forKey: Self.tabGroupNoticeKey), self.presentedViewController == nil
         {
-            UserDefaults.standard.removeObject(forKey: Self.tabGroupCrashReasonKey)
+            UserDefaults.standard.set(false, forKey: Self.tabGroupNoticeKey)
             
-            let alert = UIAlertController(title: "Tab group crashed last launch", message: reason, preferredStyle: .alert)
-            alert.addAction(UIAlertAction(title: "Copy", style: .default) { _ in UIPasteboard.general.string = reason })
+            let alert = UIAlertController(title: "Sidebar tab group disabled",
+                                          message: "Building the grouped sidebar crashed SideStore on the last launch, so it was switched off and flat tabs are used. Drag-to-reorder in the sidebar is unavailable.",
+                                          preferredStyle: .alert)
             alert.addAction(UIAlertAction(title: "OK", style: .cancel))
             self.present(alert, animated: true)
         }
@@ -194,8 +184,21 @@ private extension TabBarController
         self.mode = .tabSidebar
         self.customizationIdentifier = "SideStore.MainTabs"
         
-        if Self.usesSidebarTabGroup, !UserDefaults.standard.bool(forKey: Self.tabGroupCrashedKey)
+        // An attempt flag that is still set means the previous launch died while building the grouped tabs.
+        // This does not depend on any exception handler, so it also works when another one is installed.
+        let defaults = UserDefaults.standard
+        if defaults.bool(forKey: Self.tabGroupAttemptKey)
         {
+            defaults.set(true, forKey: Self.tabGroupCrashedKey)
+            defaults.set(true, forKey: Self.tabGroupNoticeKey)
+            defaults.set(false, forKey: Self.tabGroupAttemptKey)
+        }
+        
+        if Self.usesSidebarTabGroup, !defaults.bool(forKey: Self.tabGroupCrashedKey)
+        {
+            defaults.set(true, forKey: Self.tabGroupAttemptKey)
+            defaults.synchronize()
+            
             let reorderable = Tab.allCases.filter { $0 != .settings }.map { tabs[$0.rawValue] }
             let group = UITabGroup(title: "SideStore",
                                    image: UIImage(systemName: "square.grid.2x2"),
@@ -205,6 +208,8 @@ private extension TabBarController
             group.selectedChild = tabs[Tab.news.rawValue]
             self.sidebarTabsByIdentifier[group.identifier] = group
             self.tabs = [group, tabs[Tab.settings.rawValue]]
+            
+            defaults.set(false, forKey: Self.tabGroupAttemptKey)
         }
         else
         {
