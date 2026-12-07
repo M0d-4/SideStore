@@ -72,14 +72,32 @@ struct ViewPositionSnapshot
             layer.removeAnimation(forKey: "bounds")
             layer.removeAnimation(forKey: "bounds.size")
             
-            if moved
+            let isLeafContent = entry.view is UILabel || entry.view is UIImageView || entry.view is UIButton
+            
+            do
             {
-                let animation = CABasicAnimation(keyPath: "position")
-                animation.fromValue = NSValue(cgPoint: entry.position)
-                animation.toValue = NSValue(cgPoint: newPosition)
-                animation.duration = duration
-                animation.timingFunction = timing
-                layer.add(animation, forKey: "sidebarGlide.position")
+                var fromPosition = entry.position
+                
+                if isLeafContent, resized
+                {
+                    let oldWidth = entry.bounds.width, newWidth = newBounds.width
+                    switch (entry.view as? UILabel)?.textAlignment
+                    {
+                    case .center?: break
+                    case .right?: fromPosition.x = entry.position.x + oldWidth / 2 - newWidth / 2
+                    default: fromPosition.x = entry.position.x - oldWidth / 2 + newWidth / 2
+                    }
+                }
+                
+                if abs(fromPosition.x - newPosition.x) > 0.5 || abs(fromPosition.y - newPosition.y) > 0.5
+                {
+                    let animation = CABasicAnimation(keyPath: "position")
+                    animation.fromValue = NSValue(cgPoint: fromPosition)
+                    animation.toValue = NSValue(cgPoint: newPosition)
+                    animation.duration = duration
+                    animation.timingFunction = timing
+                    layer.add(animation, forKey: "sidebarGlide.position")
+                }
             }
             
             if transformed
@@ -94,9 +112,6 @@ struct ViewPositionSnapshot
                 layer.add(animation, forKey: "sidebarGlide.transform")
             }
             
-            // Text and images are drawn once at their final size; stretching them mid-glide looks wrong, so only
-            // containers (cells, cards, backgrounds) animate their size.
-            let isLeafContent = entry.view is UILabel || entry.view is UIImageView || entry.view is UIButton
             if resized, !isLeafContent
             {
                 let animation = CABasicAnimation(keyPath: "bounds")

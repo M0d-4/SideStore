@@ -48,6 +48,7 @@ final class TabBarController: UITabBarController
     private var launchCoverActive = false
     private var persistsSidebarState = false
     private var originalTitleModes = [ObjectIdentifier: UINavigationItem.LargeTitleDisplayMode]()
+    private var originalPrefersLargeTitles = [ObjectIdentifier: Bool]()
     
     /// Experimental: the system only lets users drag-reorder sidebar rows that live inside a `UITabGroup`
     /// with `allowsReordering`. The cost is that the tab bar layout then shows one "SideStore" tab (with a menu)
@@ -365,12 +366,13 @@ private extension TabBarController
         
         if showing
         {
-            guard current != .never else { return }
+            guard current != .never || navigationController.navigationBar.prefersLargeTitles else { return }
             if self.originalTitleModes[key] == nil { self.originalTitleModes[key] = current }
         }
         else
         {
-            guard let original = self.originalTitleModes[key], current != original else { return }
+            guard let original = self.originalTitleModes[key],
+                  current != original || navigationController.navigationBar.prefersLargeTitles != (self.originalPrefersLargeTitles[ObjectIdentifier(navigationController)] ?? true) else { return }
         }
         
         DispatchQueue.main.async { [weak self] in
@@ -401,6 +403,17 @@ private extension TabBarController
         {
             guard let root = navigationController.viewControllers.first else { continue }
             let key = ObjectIdentifier(root)
+            
+            let navKey = ObjectIdentifier(navigationController)
+            if self.originalPrefersLargeTitles[navKey] == nil
+            {
+                self.originalPrefersLargeTitles[navKey] = navigationController.navigationBar.prefersLargeTitles
+            }
+            let desiredPrefers = sidebarShowing ? false : (self.originalPrefersLargeTitles[navKey] ?? true)
+            if navigationController.navigationBar.prefersLargeTitles != desiredPrefers
+            {
+                navigationController.navigationBar.prefersLargeTitles = desiredPrefers
+            }
             
             if self.originalTitleModes[key] == nil
             {
