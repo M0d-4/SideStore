@@ -101,6 +101,7 @@ final class TabBarController: UITabBarController
     {
         super.viewDidLayoutSubviews()
         self.installSentinelIfNeeded()
+        self.reassertTitleMode()
     }
     
     override func viewDidAppear(_ animated: Bool)
@@ -115,6 +116,9 @@ final class TabBarController: UITabBarController
         
         DispatchQueue.main.asyncAfter(deadline: .now() + 0.25) { [weak self] in
             self?.endLaunchCover()
+        }
+        DispatchQueue.main.asyncAfter(deadline: .now() + 1.0) { [weak self] in
+            self?.preloadTabs()
         }
         
         if UserDefaults.standard.bool(forKey: Self.tabGroupNoticeKey), self.presentedViewController == nil
@@ -324,10 +328,11 @@ private extension TabBarController
         navigationController.view.addSubview(sentinel)
         self.sentinels[key] = sentinel
         
-        DispatchQueue.main.async { [weak sentinel] in
+        DispatchQueue.main.async { [weak sentinel, weak self] in
             guard let sentinel else { return }
             sentinel.layoutIfNeeded()
             sentinel.onChange?(sentinel.safeAreaInsets.left)
+            self?.reassertTitleMode()
         }
     }
     
@@ -349,7 +354,48 @@ private extension TabBarController
         }
     }
     
-    func applyTitleModes(sidebarShowing: Bool)
+    func reassertTitleMode()
+    {
+        guard Self.centersTitlesInSidebar, let showing = self.lastSidebarShowing, !self.launchCoverActive,
+              let navigationController = self.selectedViewController as? UINavigationController,
+              let root = navigationController.viewControllers.first else { return }
+        
+        let key = ObjectIdentifier(root)
+        let current = root.navigationItem.largeTitleDisplayMode
+        
+        if showing
+        {
+            guard current != .never else { return }
+            if self.originalTitleModes[key] == nil { self.originalTitleModes[key] = current }
+        }
+        else
+        {
+            guard let original = self.originalTitleModes[key], current != original else { return }
+        }
+        
+        DispatchQueue.main.async { [weak self] in
+            guard let self, self.lastSidebarShowing == showing else { return }
+            self.applyTitleModes(sidebarShowing: showing, animated: false)
+        }
+    }
+    
+    func preloadTabs()
+    {
+        let controllers = self.rootNavigationControllers
+        for (index, controller) in controllers.enumerated()
+        {
+            DispatchQueue.main.asyncAfter(deadline: .now() + Double(index) * 0.15) {
+                controller.loadViewIfNeeded()
+                controller.viewControllers.first?.loadViewIfNeeded()
+            }
+        }
+        
+        DispatchQueue.main.asyncAfter(deadline: .now() + Double(controllers.count) * 0.15 + 0.1) { [weak self] in
+            self?.reassertTitleMode()
+        }
+    }
+    
+    func applyTitleModes(sidebarShowing: Bool, animated: Bool = true)
     {
         for navigationController in self.rootNavigationControllers
         {
@@ -370,7 +416,7 @@ private extension TabBarController
         
         if let visible = self.selectedViewController as? UINavigationController
         {
-            UIView.animate(withDuration: 0.25) {
+            UIView.animate(withDuration: animated ? 0.25 : 0) {
                 visible.navigationBar.setNeedsLayout()
                 visible.navigationBar.layoutIfNeeded()
                 visible.view.layoutIfNeeded()

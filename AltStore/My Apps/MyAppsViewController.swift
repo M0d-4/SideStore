@@ -60,6 +60,7 @@ class MyAppsViewController: UICollectionViewController
     private var previousInactiveAppsCount = 0
     private var statusDotView: UIView?
     private var pendingPositionSnapshot: ViewPositionSnapshot?
+    private var lastSnapshotLeftInset: CGFloat = 0
     
     private var _imagePickerInstalledApp: InstalledApp?
     private var _viewDidAppear = false
@@ -227,6 +228,9 @@ class MyAppsViewController: UICollectionViewController
         // Called before the layout pass that moves everything, so this is the last chance to record the old positions.
         debugLog("[SidebarAnimation] My Apps: safe area changed, left inset \(self.view.safeAreaInsets.left)")
         guard self.viewIfLoaded?.window != nil, !self.appliedHorizontalMargins.isEmpty else { return }
+        let left = self.view.safeAreaInsets.left
+        guard abs(left - self.lastSnapshotLeftInset) > 0.5 else { return }
+        self.lastSnapshotLeftInset = left
         self.pendingPositionSnapshot = ViewPositionSnapshot(roots: self.collectionView.visibleLayoutRoots)
     }
 

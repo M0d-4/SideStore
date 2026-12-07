@@ -54,6 +54,7 @@ class NewsViewController: UICollectionViewController
     private var cachedCellSizes = [String: CGSize]()
     private var appliedHorizontalMargins = [CGFloat]()
     private var pendingPositionSnapshot: ViewPositionSnapshot?
+    private var lastSnapshotLeftInset: CGFloat = 0
     private var cancellables = Set<AnyCancellable>()
     
     init?(source: Source?, coder: NSCoder)
@@ -182,6 +183,9 @@ class NewsViewController: UICollectionViewController
         
         debugLog("[SidebarAnimation] News: safe area changed, left inset \(self.view.safeAreaInsets.left)")
         guard self.viewIfLoaded?.window != nil, !self.appliedHorizontalMargins.isEmpty else { return }
+        let left = self.view.safeAreaInsets.left
+        guard abs(left - self.lastSnapshotLeftInset) > 0.5 else { return }
+        self.lastSnapshotLeftInset = left
         self.pendingPositionSnapshot = ViewPositionSnapshot(roots: self.collectionView.visibleLayoutRoots)
     }
 }

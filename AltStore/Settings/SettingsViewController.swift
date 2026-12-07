@@ -126,6 +126,7 @@ final class SettingsViewController: UITableViewController
     private var prototypeHeaderFooterView: SettingsHeaderFooterView!
     private var appliedHorizontalMargins = [CGFloat]()
     private var pendingPositionSnapshot: ViewPositionSnapshot?
+    private var lastSnapshotLeftInset: CGFloat = 0
     
     // Add outlet
     @IBOutlet private var betaTrackLabel: UILabel!
@@ -268,6 +269,9 @@ final class SettingsViewController: UITableViewController
         
         debugLog("[SidebarAnimation] Settings: safe area changed, left inset \(self.view.safeAreaInsets.left)")
         guard self.viewIfLoaded?.window != nil, !self.appliedHorizontalMargins.isEmpty else { return }
+        let left = self.view.safeAreaInsets.left
+        guard abs(left - self.lastSnapshotLeftInset) > 0.5 else { return }
+        self.lastSnapshotLeftInset = left
         self.pendingPositionSnapshot = ViewPositionSnapshot(roots: self.tableView.visibleLayoutRoots)
     }
     
