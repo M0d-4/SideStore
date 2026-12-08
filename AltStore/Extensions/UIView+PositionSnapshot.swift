@@ -72,7 +72,7 @@ struct ViewPositionSnapshot
             layer.removeAnimation(forKey: "bounds")
             layer.removeAnimation(forKey: "bounds.size")
             
-            let isLeafContent = entry.view is UILabel || entry.view is UIImageView || entry.view is UIButton
+            let isLeafContent = entry.view is UILabel || entry.view is UIButton
             
             do
             {

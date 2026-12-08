@@ -49,6 +49,7 @@ final class TabBarController: UITabBarController
     private var persistsSidebarState = false
     private var originalTitleModes = [ObjectIdentifier: UINavigationItem.LargeTitleDisplayMode]()
     private var originalPrefersLargeTitles = [ObjectIdentifier: Bool]()
+    private var needsTopSnap = Set<ObjectIdentifier>()
     
     /// Experimental: the system only lets users drag-reorder sidebar rows that live inside a `UITabGroup`
     /// with `allowsReordering`. The cost is that the tab bar layout then shows one "SideStore" tab (with a menu)
@@ -355,8 +356,30 @@ private extension TabBarController
         }
     }
     
+    static func scrollView(of viewController: UIViewController) -> UIScrollView?
+    {
+        guard viewController.isViewLoaded else { return nil }
+        if let scrollView = viewController.view as? UIScrollView { return scrollView }
+        return viewController.view.subviews.compactMap { $0 as? UIScrollView }.first
+    }
+    
+    func snapToTopIfNeeded(_ navigationController: UINavigationController)
+    {
+        guard let root = navigationController.viewControllers.first, self.needsTopSnap.contains(ObjectIdentifier(root)),
+              let scrollView = Self.scrollView(of: root) else { return }
+        
+        self.needsTopSnap.remove(ObjectIdentifier(root))
+        scrollView.layoutIfNeeded()
+        scrollView.contentOffset.y = -scrollView.adjustedContentInset.top
+    }
+    
     func reassertTitleMode()
     {
+        if let visible = self.selectedViewController as? UINavigationController, !self.needsTopSnap.isEmpty
+        {
+            DispatchQueue.main.async { [weak self] in self?.snapToTopIfNeeded(visible) }
+        }
+        
         guard Self.centersTitlesInSidebar, let showing = self.lastSidebarShowing, !self.launchCoverActive,
               let navigationController = self.selectedViewController as? UINavigationController,
               let root = navigationController.viewControllers.first else { return }
@@ -404,6 +427,11 @@ private extension TabBarController
             guard let root = navigationController.viewControllers.first else { continue }
             let key = ObjectIdentifier(root)
             
+            if let scrollView = Self.scrollView(of: root), scrollView.contentOffset.y <= -scrollView.adjustedContentInset.top + 2
+            {
+                self.needsTopSnap.insert(key)
+            }
+            
             let navKey = ObjectIdentifier(navigationController)
             if self.originalPrefersLargeTitles[navKey] == nil
             {
@@ -433,6 +461,7 @@ private extension TabBarController
                 visible.navigationBar.setNeedsLayout()
                 visible.navigationBar.layoutIfNeeded()
                 visible.view.layoutIfNeeded()
+                self.snapToTopIfNeeded(visible)
             }
         }
     }
