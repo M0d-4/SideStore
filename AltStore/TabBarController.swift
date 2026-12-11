@@ -363,21 +363,32 @@ private extension TabBarController
         return viewController.view.subviews.compactMap { $0 as? UIScrollView }.first
     }
     
-    func snapToTopIfNeeded(_ navigationController: UINavigationController)
+    func snapToTopIfNeeded(_ navigationController: UINavigationController, final: Bool = true)
     {
         guard let root = navigationController.viewControllers.first, self.needsTopSnap.contains(ObjectIdentifier(root)),
               let scrollView = Self.scrollView(of: root) else { return }
         
-        self.needsTopSnap.remove(ObjectIdentifier(root))
+        if final { self.needsTopSnap.remove(ObjectIdentifier(root)) }
+        guard !scrollView.isTracking, !scrollView.isDragging, !scrollView.isDecelerating else { return }
+        
         scrollView.layoutIfNeeded()
-        scrollView.contentOffset.y = -scrollView.adjustedContentInset.top
+        let top = -scrollView.adjustedContentInset.top
+        if abs(scrollView.contentOffset.y - top) > 0.5
+        {
+            scrollView.setContentOffset(CGPoint(x: scrollView.contentOffset.x, y: top), animated: false)
+        }
+        
+        debugLog("[TitleMode] snap \(final ? "final" : "pass"): offset \(scrollView.contentOffset.y), top inset \(scrollView.adjustedContentInset.top)")
     }
     
     func reassertTitleMode()
     {
         if let visible = self.selectedViewController as? UINavigationController, !self.needsTopSnap.isEmpty
         {
-            DispatchQueue.main.async { [weak self] in self?.snapToTopIfNeeded(visible) }
+            for delay in [0.05, 0.3]
+            {
+                DispatchQueue.main.asyncAfter(deadline: .now() + delay) { [weak self] in self?.snapToTopIfNeeded(visible, final: delay > 0.1) }
+            }
         }
         
         guard Self.centersTitlesInSidebar, let showing = self.lastSidebarShowing, !self.launchCoverActive,
@@ -457,12 +468,23 @@ private extension TabBarController
         
         if let visible = self.selectedViewController as? UINavigationController
         {
+            visible.navigationBar.sizeToFit()
+            
             UIView.animate(withDuration: animated ? 0.25 : 0) {
                 visible.navigationBar.setNeedsLayout()
                 visible.navigationBar.layoutIfNeeded()
                 visible.view.layoutIfNeeded()
-                self.snapToTopIfNeeded(visible)
+                self.snapToTopIfNeeded(visible, final: false)
             }
+            
+            for delay in [0.05, 0.3]
+            {
+                DispatchQueue.main.asyncAfter(deadline: .now() + delay) { [weak self] in
+                    self?.snapToTopIfNeeded(visible, final: delay > 0.1)
+                }
+            }
+            
+            debugLog("[TitleMode] sidebar=\(sidebarShowing) prefersLarge=\(visible.navigationBar.prefersLargeTitles) barHeight=\(visible.navigationBar.frame.height) mode=\(String(describing: visible.viewControllers.first?.navigationItem.largeTitleDisplayMode.rawValue))")
         }
     }
     

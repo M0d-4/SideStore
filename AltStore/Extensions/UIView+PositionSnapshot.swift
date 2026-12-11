@@ -89,6 +89,18 @@ struct ViewPositionSnapshot
                     }
                 }
                 
+                if isLeafContent, newPosition.x - fromPosition.x > 100
+                {
+                    fromPosition.x = newPosition.x - 60
+                    
+                    let fade = CABasicAnimation(keyPath: "opacity")
+                    fade.fromValue = 0
+                    fade.toValue = layer.opacity
+                    fade.duration = duration
+                    fade.timingFunction = timing
+                    layer.add(fade, forKey: "sidebarGlide.opacity")
+                }
+                
                 if abs(fromPosition.x - newPosition.x) > 0.5 || abs(fromPosition.y - newPosition.y) > 0.5
                 {
                     let animation = CABasicAnimation(keyPath: "position")
