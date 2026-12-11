@@ -93,6 +93,7 @@ class MyAppsViewController: UICollectionViewController
     override func viewDidLoad()
     {
         super.viewDidLoad()
+        NotificationCenter.default.addObserver(self, selector: #selector(MyAppsViewController.handleDidBecomeActive), name: UIApplication.didBecomeActiveNotification, object: nil)
         
         // Allows us to intercept delegate callbacks.
         self.updatesDataSource.fetchedResultsController.delegate = self
@@ -202,7 +203,11 @@ class MyAppsViewController: UICollectionViewController
         
         // Sidebar show/hide and rotation change the margins without recreating cells, so reapply them.
         let margins = [self.view.layoutMargins.left, self.view.layoutMargins.right]
-        guard margins != self.appliedHorizontalMargins else { return }
+        guard margins != self.appliedHorizontalMargins else
+        {
+            self.reconcileCellMargins()
+            return
+        }
         
         let isInitialPass = self.appliedHorizontalMargins.isEmpty
         self.appliedHorizontalMargins = margins
@@ -219,6 +224,12 @@ class MyAppsViewController: UICollectionViewController
             self.collectionView.layoutIfNeeded()
         }
         snapshot.animateToCurrent(label: "My Apps")
+    }
+    
+    override func viewLayoutMarginsDidChange()
+    {
+        super.viewLayoutMarginsDidChange()
+        self.view.setNeedsLayout()
     }
     
     override func viewSafeAreaInsetsDidChange()
@@ -760,6 +771,30 @@ private extension MyAppsViewController
 
 private extension MyAppsViewController
 {
+    /// Coming back from the background or a window resize can leave cells configured with margins from a transient layout.
+    @objc func handleDidBecomeActive()
+    {
+        self.view.setNeedsLayout()
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.4) { [weak self] in self?.view.setNeedsLayout() }
+    }
+    
+    /// Heals cells that kept margins from a transient layout: compares what each visible cell has with what it should have.
+    func reconcileCellMargins()
+    {
+        let left = self.view.layoutMargins.left, right = self.view.layoutMargins.right
+        let stale = self.collectionView.visibleCells.contains {
+            abs($0.layoutMargins.left - left) > 0.5 || abs($0.layoutMargins.right - right) > 0.5
+        }
+        guard stale else { return }
+        
+        self.cachedUpdateSizes.removeAll()
+        UIView.performWithoutAnimation {
+            self.refreshHorizontalMargins()
+            self.collectionView.collectionViewLayout.invalidateLayout()
+            self.collectionView.layoutIfNeeded()
+        }
+    }
+    
     func refreshHorizontalMargins()
     {
         for cell in self.collectionView.visibleCells

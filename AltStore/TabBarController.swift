@@ -289,6 +289,13 @@ private extension TabBarController
         if self.sidebar.isHidden == !wantsSidebar
         {
             self.sidebarOpenedAtLaunch = true
+            
+            // Set the sidebar's inline titles now, under the cover, so nothing slides to the top once the app is visible.
+            if wantsSidebar, self.lastSidebarShowing != true
+            {
+                self.lastSidebarShowing = true
+                self.applyTitleModes(sidebarShowing: true, animated: false)
+            }
         }
         #endif
     }
@@ -342,6 +349,14 @@ private extension TabBarController
     {
         let sidebarShowing = inset > 50
         guard sidebarShowing != self.lastSidebarShowing else { return }
+        
+        // Launching in the tab bar needs no title changes; the storyboard's own modes are already right.
+        if self.lastSidebarShowing == nil, !sidebarShowing
+        {
+            self.lastSidebarShowing = false
+            return
+        }
+        
         self.lastSidebarShowing = sidebarShowing
         
         if self.persistsSidebarState
@@ -349,10 +364,11 @@ private extension TabBarController
             UserDefaults.standard.set(sidebarShowing, forKey: Self.sidebarVisibleKey)
         }
         
-        let delay: TimeInterval = self.persistsSidebarState ? 0.45 : 0
-        DispatchQueue.main.asyncAfter(deadline: .now() + delay) { [weak self] in
+        // Flip the titles together with the layout change (not after it), so the old header never lingers or goes missing.
+        let animated = self.persistsSidebarState
+        DispatchQueue.main.async { [weak self] in
             guard let self, self.lastSidebarShowing == sidebarShowing else { return }
-            self.applyTitleModes(sidebarShowing: sidebarShowing)
+            self.applyTitleModes(sidebarShowing: sidebarShowing, animated: animated)
         }
     }
     
