@@ -162,7 +162,9 @@ public actor AnisetteConfigManager {
             if let customDev = config.customDeviceID, !customDev.isEmpty { $0.deviceID = customDev }
             if let loc = config.customLocale, !loc.isEmpty { $0.locale = loc }
             if let tz = config.customTimeZone, !tz.isEmpty { $0.timeZone = tz }
-            if let serial = config.customSerialNumber, !serial.isEmpty { $0.serialNumber = serial }
+            // Provisioning needs a serial too, not only the GrandSlam requests (-29004)
+            let serial = config.customSerialNumber ?? ""
+            $0.serialNumber = (serial.isEmpty || serial == "0") ? "C02000000000" : serial
             if let routing = config.customRoutingInfo, !routing.isEmpty { $0.routingInfo = routing }
         }
     }

@@ -160,6 +160,7 @@ public class Keychain
 
         if !keepAnisetteData {
             self.adiPb = nil
+            self.identifier = nil // Apple never accepts a refused identity again (-29004)
             debugLog("[Keychain] Cleared Anisette ADI data (adiPb).")
         } else {
             debugLog("[Keychain] Preserved Anisette ADI data (adiPb).")
