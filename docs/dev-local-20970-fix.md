@@ -1,6 +1,6 @@
 # SideStore 登录修复完整方案与使用指南（dev-local）
 
-日期：2026-12-29。状态：方案已批准，7567 本地构建进行中；只本地提交，不推送 fork、不给上游提 PR（另行批准）。
+日期：2026-12-29。状态：**已实施并真机验证通过**（fei 2026-12-29 登录、安装、刷新均可）。两仓 dev-local 已推送 wtfdelphia fork（SideSign 859ba47、SideStore 7d9ecb0c），不给上游提 PR。当前 IPA devlocal2（0.7.0-devlocal2/0702，ldid fakesign 打包，SHA-256 2dc2267087699c228ae4e89950b1be50b03d81baa7dc462de31101bdb1c9a190）；devlocal1 因 codesign adhoc 密封打包被 iloader 重签后页哈希失败闪退（SIGKILL CODESIGNING），已废弃。
 
 ## 一、问题全景（已核实，2026-12-29 GitHub 实查）
 
@@ -19,7 +19,7 @@ SideStore 现在登录/刷新会连环撞四关，来源各不相同：
 
 ## 二、修复方案（dev-local 双仓）
 
-7567 仓库：`/Users/delphia/Documents/data/workspace/github/sidestore` 与 `.../sidesign`，cloud=上游、origin=wtfdelphia fork。两仓统一本地分支 `dev-local`，本地提交不推送。
+7567 仓库：`/Users/delphia/Documents/data/workspace/github/sidestore` 与 `.../sidesign`，cloud=上游、origin=wtfdelphia fork。两仓统一分支 `dev-local`，已推送 origin（wtfdelphia fork）。
 
 ### 2.1 sidesign dev-local（基底 main 752d1ef）
 
@@ -31,7 +31,7 @@ SideStore 现在登录/刷新会连环撞四关，来源各不相同：
    - 请求头加 `X-Apple-Client-App-Name`、`X-Apple-I-Client-Bundle-Id`、`X-Apple-App-Info`、`X-Xcode-Version`（#13 自带四头）；
    - cpd 字典加 `"capp": clientAppName`（PR #15 缺此项，故不选 #15 为基底）；
    - `X-Apple-I-SRL-NO` 用 resolvedSerialNumber：anisette 序列号为空**或为 "0"** 时填兜底序列号（远端 anisette 常回 "0"，关键），辅助治 -29004，与生成身份时带序列号是否等价待验证，主修法见 4.3 第 3 步；
-   - **X-MMe-Client-Info 规范化**（#13 自带，与 #1790 手动修法等价）：GrandSlam auth 请求发送前把 `<macOS;` 替换为 `<Mac OS X;`，治 503。注意范围仅 GrandSlam auth；刷新/开发者服务请求若仍带 `macOS;`，保留 #1790 手动 Override 作备份（4.3）；
+   - **X-MMe-Client-Info 规范化**（#13 自带，与 #1790 手动修法等价）：GrandSlam auth 请求发送前把 `<macOS;` 替换为 `<Mac OS X;`，治 503。注意范围仅 GrandSlam auth；刷新/开发者服务请求若仍带 `macOS;`，靠 4.3 第 3 步手动 Override 默认步骤覆盖；
    - sendAuthenticationRequest 带 xcodeVersion 参数。
 4. `AuthDevices.swift`：调用点同步新参数。
 5. 测试：#13 作者明说新测试从未跑过 `swift test`（CI 只跑 build）；本地 `swift test` 跑通是本次新验证项，不是已知结论。
@@ -40,15 +40,15 @@ SideStore 现在登录/刷新会连环撞四关，来源各不相同：
 
 ### 2.2 sidestore dev-local（基底 develop a6cb0e7b）
 
-1. `Dependencies/SideSign` 子模块指向本地 sidesign dev-local 提交；构建报告写明 path 覆盖写在哪个文件、对应 commit hash，保证可复现与回滚不漏。**基底差异风险**：#13 真机验证在 xcode-27 分支 SideStore 0.7.0，非 develop a6cb0e7b；`sendAuthenticationRequest` 签名变更须确认 develop 侧所有调用点编过且行为一致，构建报告写明。
+1. `Dependencies/SideSign` 子模块指向 wtfdelphia/SideSign fork 的 dev-local 分支（.gitmodules url=https://github.com/wtfdelphia/SideSign，指针 859ba47；初版曾用 7567 本地绝对路径，已改回公开可用，新 clone 子模块拉取实测通过）。**基底差异风险**：#13 真机验证在 xcode-27 分支 SideStore 0.7.0，非 develop a6cb0e7b；`sendAuthenticationRequest` 签名变更须确认 develop 侧所有调用点编过且行为一致，构建报告写明。
 2. `Dependencies/minimuxer` 按 .gitmodules 拉取（develop 分支），依赖走 7567 Clash 127.0.0.1:7897。
 3. 只 bump 版本号/build 号真机区分新旧；**Bundle ID、App Group、Team 相关 entitlements 一律不动**，否则覆盖安装变新装、数据丢失。
-4. 7567 Xcode 26.3 构建 adhoc IPA（appex 先签、entitlements 嵌入，与 Hamster 同路子）。
+4. 7567 Xcode 26.3 构建，**必须按官方 ldid fakesign 打包**（`make fakesign && make ipa`，无 _CodeSignature 密封）；codesign adhoc 密封打包会被 iloader 重签后页哈希校验失败闪退（devlocal1 实测，崩溃日志 SIGKILL CODESIGNING）。
 5. 指南文档入仓：`docs/dev-local-20970-fix.md`，与本文件同源。
 
 ### 2.3 不做的事
 
-- 不推送 origin、不给上游提 PR（fei 另行批准）。
+- 不给上游提 PR；dev-local 已推送 fork（fei 2026-12-29 批准）。
 - 不改 LocalDevVPN 代码（不在仓库范围，只写配置指南）。
 - 不动 anisette 默认服务器/自动轮换的默认值（不确定收益，只写指南推荐配置）。
 - 不登录 fei 账号做测试，登录验收由 fei 真机完成。
@@ -100,7 +100,7 @@ IPA 下载：7567 HTTP 服务 `http://100.105.79.77:18080/<IPA文件名>`（构�
 3. 登录成功后不要 Reset adi.pb（保留已接受身份）。My Apps → Refresh All，确认 Hamster 等已装 App 刷新成功；顺带完成 7 天重签待测（键盘/纠正表/备引擎资产都在）。
 4. 核对 SideStore 显示的新 build 号，确认跑的是修复版。
 
-未验证项（真机验收前如实标注）：修复版登录是否一次过、序列号覆盖后是否一次过、覆盖安装数据保留、7 天刷新全流程、develop 基底与 #13 验证基底（xcode-27/0.7.0）不同带来的行为差异、LocalDevVPN 备选方案（WireGuard + EMProxy）未验证。
+验证结果（2026-12-29 fei 真机）：devlocal2 登录、安装、刷新均可。仍未验证：7 天刷新全流程、LocalDevVPN 备选方案（WireGuard + EMProxy）。
 
 ## 六、回滚与退役
 
@@ -113,16 +113,5 @@ IPA 下载：7567 HTTP 服务 `http://100.105.79.77:18080/<IPA文件名>`（构�
 - 2026-12-29 fei：本地统一分支 dev-local 修复 + 文档使用指南；#1790 方案纳入。
 - 身份声明 Xcode（方案推荐）；子模块本地 path 接法；安装工具 iloader/SideInstaller 二选一由 fei 安装时定；推送 fork/提上游 PR 未批准。
 - #13 被上游关闭锁定，dev-local 仅本地自用，不对外分发，不以此去上游提 issue。
+- 2026-12-29 fei 批准推送 fork dev-local；真机验证通过（devlocal2）。
 - 2026-12-29 fei 选 B：-29004 序列号覆盖为默认步骤，换身份高上限重试仅作最后手段；仍不加代码重试循环。密码类错误连续 3 次停。
-
-## 八、本地构建记录（2026-12-29，7567）
-
-- sidesign dev-local：`c0680b7`（cherry-pick PR #13，出处见提交信息）、`a6c017f`（测试补 `import Foundation`，原测试目标缺导入）、`859ba47`（2FA 请求同样规范化 Client Info 与序列号兜底）。`swift test` 6/6 通过（#13 作者未跑过，本次新验证）。
-- sidestore dev-local：`e9db63da`（子模块 path 覆盖 + 版本 bump）、`95a090a3`、`31706df2`（子模块指针更新至 sidesign `859ba47`）、本文档提交。
-- 子模块 path 覆盖写在 sidestore `.gitmodules`：`Dependencies/SideSign` url = `/Users/delphia/Documents/data/workspace/github/sidesign`，指针 commit `859ba47`；首次初始化需 `git -c protocol.file.allow=always submodule update --init`。minimuxer 钉 f7799c4。
-- 版本：MARKETING_VERSION `0.7.0-devlocal1`、build `0701`；Bundle ID/App Group/Team entitlements 未动。
-- 构建：Xcode 26.3，`xcodebuild archive -archivePath ./SideStore.xcarchive -scheme SideStore -sdk iphoneos -configuration Release CODE_SIGNING_ALLOWED=NO ...`（Makefile 的 `-archivePath ./SideStore` 在本机因同名源码目录 SideStore/ 在归档收尾报错，改显式 .xcarchive 路径；其余参数与 Makefile COMMON_BUILD_SETTINGS 一致）。依赖走 Clash 127.0.0.1:7897，Rust 在 ~/.cargo/bin。
-- 签名打包：7567 无 ldid（上游 CI 用 ldid fakesign），改 codesign adhoc 嵌 entitlements（appex 先签、主 App 后签，与 Hamster 同路子）；SideBackup 未做 ldid fakesign，靠 SideStore 重签生成 entitlements，未验证。
-- 基底差异：本构建基底 develop a6cb0e7b，#13 真机验证基底 xcode-27/0.7.0；develop 侧 sendAuthenticationRequest 全部调用点编译通过。
-- 跟踪 issue：wtfdelphia/SideSign#1、wtfdelphia/SideStore#1。
-- IPA：`SideStore-devlocal1.ipa`（30M，sidestore 仓根目录），版本 0.7.0-devlocal1 (0701)，Bundle ID com.SideStore.SideStore，SHA-256 `f5760f79fe2ebe0049479b07a468d4216114c30caabe7808f30c07a44f4d62e1`。下载：http://100.105.79.77:18080/SideStore-devlocal1.ipa（7567 HTTP 服务，下载后关）。
