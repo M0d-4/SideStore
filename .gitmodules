@@ -6,6 +6,6 @@
     branch = develop
 [submodule "Dependencies/SideSign"]
 	path = Dependencies/SideSign
-	url = /Users/delphia/Documents/data/workspace/github/sidesign
-	branch = main
+	url = https://github.com/wtfdelphia/SideSign
+	branch = dev-local
 
